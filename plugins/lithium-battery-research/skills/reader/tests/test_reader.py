@@ -47,8 +47,9 @@ class ReaderCliTests(unittest.TestCase):
         self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
         return result
 
-    def write_ledger(self, rows: list[dict[str, str]]) -> None:
+    def write_ledger(self, rows: list[dict[str, str]], schema_version: str = "2.0") -> None:
         fields = [
+            "schema_version",
             "title",
             "doi",
             "journal",
@@ -60,7 +61,7 @@ class ReaderCliTests(unittest.TestCase):
         with (self.finder / "02-paper-ledger.csv").open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields)
             writer.writeheader()
-            writer.writerows(rows)
+            writer.writerows([{"schema_version": schema_version, **row} for row in rows])
 
     def prepare(self, pdf_path: str = "papers/paper.pdf") -> Path:
         self.write_ledger(
@@ -137,6 +138,40 @@ class ReaderCliTests(unittest.TestCase):
         self.assertEqual("pending", record["reading_status"])
         self.assertEqual(list(DIMENSIONS), list(record["dimensions"]))
         self.run_cli("validate", "--output-dir", str(self.output), "--allow-incomplete")
+
+    def test_prepare_accepts_legacy_unversioned_finder_ledger(self) -> None:
+        self.write_ledger(
+            [{
+                "title": "Legacy included paper",
+                "doi": "10.1000/legacy.1",
+                "journal": "Applied Energy",
+                "year": "2024",
+                "decision": "included",
+                "fulltext_status": "downloaded",
+                "fulltext_path": "papers/paper.pdf",
+            }],
+            schema_version="",
+        )
+        self.run_cli("prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output))
+        self.assertEqual(1, len(list((self.output / "records").glob("*.json"))))
+
+    def test_prepare_rejects_unknown_finder_ledger_version(self) -> None:
+        self.write_ledger(
+            [{
+                "title": "Future paper",
+                "doi": "10.1000/future.1",
+                "journal": "Applied Energy",
+                "year": "2027",
+                "decision": "include",
+                "fulltext_status": "downloaded",
+                "fulltext_path": "papers/paper.pdf",
+            }],
+            schema_version="99.0",
+        )
+        result = self.run_cli(
+            "prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output), expected=2
+        )
+        self.assertIn("unsupported Finder ledger", result.stderr)
 
     def test_missing_pdf_is_blocked_and_fails_final_validation(self) -> None:
         record_path = self.prepare("papers/missing.pdf")

@@ -29,11 +29,16 @@ EXPECTED_OUTPUTS = {
     "03-download-queue.csv",
     "04-human-check.md",
     "05-tryout-feedback.md",
+    "06-search-manifest.json",
+    "07-source-status.json",
+    "08-recall-report.md",
     "papers",
 }
 
 REQUIRED_LEDGER_COLUMNS = {
     "title",
+    "schema_version",
+    "abstract",
     "doi",
     "issn",
     "journal",
@@ -43,6 +48,11 @@ REQUIRED_LEDGER_COLUMNS = {
     "warning_status",
     "document_type",
     "topic_tags",
+    "topic_relevance",
+    "evidence_level",
+    "publication_status",
+    "quality_status",
+    "source_tier",
     "decision",
     "decision_reason",
     "source",

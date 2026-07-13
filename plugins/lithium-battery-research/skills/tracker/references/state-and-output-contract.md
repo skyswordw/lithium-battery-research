@@ -23,7 +23,7 @@ Every run writes:
 05-source-status.json
 ```
 
-Both delta CSV files use Finder's ledger columns unchanged and contain only records whose current Finder decision is `include`. The cumulative state ledger retains excluded and human-review records for audit. Weekly means the seven-day window ending on `as_of`; monthly means the calendar month containing `as_of`.
+Both delta CSV files use Finder's ledger columns unchanged. New-paper output contains current `include` records. Updated-paper output also retains a previously included record when a metadata conflict changes it to `human-review`, because that transition requires attention. The cumulative state ledger retains excluded and human-review records for audit. Weekly means the seven-day window ending on `as_of`; monthly means the calendar month containing `as_of`.
 
 ## Failure Semantics
 

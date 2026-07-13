@@ -60,7 +60,7 @@ class TrackerTests(unittest.TestCase):
             candidate_zone="2025-cas-major-zone-1-candidate",
             warning_list_status="clear-through-2025",
             topic_tags="battery",
-            screening_decision="included",
+            screening_decision="include",
             metadata_source="OpenAlex; Crossref",
             oa_status=oa_status,
             full_text_status="not-requested",
@@ -179,7 +179,7 @@ class TrackerTests(unittest.TestCase):
         included = self.record("Included paper", "10.1000/included")
         excluded = self.record("Excluded review", "10.1000/excluded")
         excluded.update(
-            screening_decision="excluded",
+            screening_decision="exclude",
             reason_code="non-research-article",
             screening_reason="Excluded document type: review",
             document_type="review",

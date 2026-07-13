@@ -177,6 +177,9 @@ def record_template(item: dict[str, str]) -> dict[str, Any]:
 def finder_items(ledger: Path, finder_dir: Path) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
     for row in read_csv(ledger):
+        ledger_version = clean(row.get("schema_version"))
+        if ledger_version and ledger_version != "2.0":
+            raise ReaderError(f"unsupported Finder ledger schema_version: {ledger_version}")
         decision = clean(row.get("decision")).lower()
         if decision not in INCLUDE_DECISIONS:
             continue
