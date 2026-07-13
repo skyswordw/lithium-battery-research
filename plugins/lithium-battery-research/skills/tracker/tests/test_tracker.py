@@ -9,23 +9,29 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import ModuleType
+from types import SimpleNamespace
+from unittest import mock
 
 
 TRACKER_DIR = Path(__file__).resolve().parents[1]
 PLUGIN_DIR = TRACKER_DIR.parents[1]
 TRACKER = TRACKER_DIR / "scripts" / "tracker.py"
 FINDER = PLUGIN_DIR / "skills" / "finder" / "scripts" / "finder.py"
+PROTOCOL = FINDER.with_name("protocol.py")
 
 
 def load_module(path: Path, name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
 FINDER_MODULE = load_module(FINDER, "tracker_test_finder")
+TRACKER_MODULE = load_module(TRACKER, "tracker_test_tracker")
+PROTOCOL_MODULE = load_module(PROTOCOL, "tracker_test_protocol")
 
 
 class TrackerTests(unittest.TestCase):
@@ -72,6 +78,73 @@ class TrackerTests(unittest.TestCase):
         path = self.root / name
         FINDER_MODULE.write_ledger(path, records)
         return path
+
+    def protocol(
+        self,
+        name: str = "search-protocol.json",
+        question: str = "low-temperature lithium-ion battery heating",
+    ) -> Path:
+        path = self.root / name
+        protocol = PROTOCOL_MODULE.normalize_intake({
+            "mode": "quick",
+            "research_question": question,
+            "concept_groups": {
+                "required": [
+                    {"name": "battery", "terms": ["lithium-ion battery"]},
+                    {"name": "thermal", "terms": ["low-temperature heating"]},
+                ]
+            },
+            "source_roles": [
+                {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True}
+            ],
+        })
+        PROTOCOL_MODULE.save_protocol(path, protocol, require_runnable=True)
+        return path
+
+    def protocol_fixture(self, name: str, doi: str, title: str) -> Path:
+        fixture = self.root / name
+        fixture.write_text(
+            json.dumps({
+                "openalex": {
+                    "records": [{
+                        "id": "https://openalex.org/W-" + doi.rsplit("/", 1)[-1],
+                        "title": title,
+                        "doi": "https://doi.org/" + doi,
+                        "type": "article",
+                        "publication_date": "2026-07-01",
+                        "authorships": [{"author": {"display_name": "A. Author"}}],
+                        "primary_location": {
+                            "source": {"display_name": "Joule", "issn": ["2542-4351"]}
+                        },
+                    }]
+                }
+            }),
+            encoding="utf-8",
+        )
+        return fixture
+
+    def run_protocol_tracker(
+        self,
+        protocol: Path,
+        fixture: Path,
+        output: str,
+        as_of: str,
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                sys.executable, str(TRACKER), "run",
+                "--protocol", str(protocol),
+                "--offline-fixture", str(fixture),
+                "--state-dir", str(self.state),
+                "--output-dir", str(self.root / output),
+                "--journal-profile", str(self.profile),
+                "--warning-profile", str(self.warnings),
+                "--as-of", as_of,
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
 
     def run_tracker(
         self,
@@ -140,6 +213,192 @@ class TrackerTests(unittest.TestCase):
             [False, True],
             [run["finder_options"]["strict_only"] for run in state["runs"]],
         )
+
+    def test_protocol_context_and_state_preserve_protocol_identity(self) -> None:
+        protocol_path = self.protocol()
+        args = SimpleNamespace(
+            protocol=protocol_path,
+            query=None,
+            inputs=[],
+            current_ledger=None,
+            offline_fixture=None,
+            finder_script=FINDER,
+            journal_profile=self.profile,
+            warning_profile=self.warnings,
+            format="auto",
+            from_year=None,
+            to_year=None,
+            strict_only=False,
+            limit=50,
+        )
+        context = TRACKER_MODULE.protocol_context(args)
+        protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+        self.assertEqual(protocol["protocol_id"], context["protocol_id"])
+
+        next_state = TRACKER_MODULE.update_state(
+            {"schema_version": 1, "records": [], "runs": []},
+            [],
+            [],
+            args,
+            {"overall_status": "ok"},
+            TRACKER_MODULE.parse_as_of("2026-07-01"),
+        )
+        self.assertEqual(protocol["protocol_id"], next_state["protocol_id"])
+        self.assertEqual(protocol["protocol_id"], next_state["runs"][0]["protocol_id"])
+        self.assertEqual(context["protocol_sha256"], next_state["protocol_sha256"])
+
+    def test_legacy_empty_identity_can_upgrade_but_nonempty_hash_must_match(self) -> None:
+        protocol_path = self.protocol()
+        args = SimpleNamespace(
+            protocol=protocol_path,
+            query=None,
+            inputs=[],
+            current_ledger=None,
+            offline_fixture=None,
+            finder_script=FINDER,
+        )
+        context = TRACKER_MODULE.protocol_context(args)
+        TRACKER_MODULE.assert_state_protocol_compatible(
+            {"schema_version": 1, "records": [], "runs": []}, context
+        )
+        with self.assertRaisesRegex(ValueError, "protocol hash does not match"):
+            TRACKER_MODULE.assert_state_protocol_compatible(
+                {
+                    "protocol_id": context["protocol_id"],
+                    "protocol_sha256": "0" * 64,
+                },
+                context,
+            )
+
+    def test_run_finder_stages_protocol_without_reconstructing_queries(self) -> None:
+        protocol_path = self.protocol()
+        args = SimpleNamespace(
+            protocol=protocol_path,
+            query=None,
+            inputs=[],
+            finder_script=FINDER,
+            journal_profile=self.profile,
+            warning_profile=self.warnings,
+            limit=50,
+            format="auto",
+            from_year=None,
+            to_year=None,
+            strict_only=False,
+            offline_fixture=None,
+        )
+        completed = subprocess.CompletedProcess([], 0, stdout='{"records": 0}\n', stderr="")
+        with mock.patch.object(TRACKER_MODULE.subprocess, "run", return_value=completed) as run:
+            snapshot = self.root / "snapshot"
+            TRACKER_MODULE.run_finder(args, snapshot)
+        command = run.call_args.args[0]
+        self.assertNotIn("--protocol", command)
+        self.assertNotIn("--query", command)
+        self.assertNotIn("--limit", command)
+        self.assertEqual(
+            protocol_path.read_bytes(), (snapshot / "search-protocol.json").read_bytes()
+        )
+
+    def test_protocol_and_legacy_query_are_mutually_exclusive(self) -> None:
+        parser = TRACKER_MODULE.build_parser()
+        with self.assertRaises(SystemExit):
+            parser.parse_args([
+                "run", "--protocol", str(self.protocol()), "--query", "battery",
+                "--state-dir", str(self.state), "--output-dir", str(self.root / "run"),
+            ])
+
+    def test_protocol_rejects_scientific_cli_overrides(self) -> None:
+        completed = subprocess.run(
+            [
+                sys.executable, str(TRACKER), "run",
+                "--protocol", str(self.protocol()),
+                "--from-year", "2020",
+                "--state-dir", str(self.state),
+                "--output-dir", str(self.root / "run"),
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertNotEqual(0, completed.returncode)
+        self.assertIn("does not accept scientific overrides", completed.stderr)
+
+    def test_protocol_run_is_compatible_with_finder_output_directory_contract(self) -> None:
+        protocol_path = self.protocol()
+        fixture = self.protocol_fixture(
+            "protocol-fixture.json",
+            "10.1000/protocol-tracked",
+            "Low-temperature lithium-ion battery heating experiment",
+        )
+        completed = self.run_protocol_tracker(
+            protocol_path, fixture, "protocol-run", "2026-07-08"
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr or completed.stdout)
+        state = json.loads((self.state / "tracker-state.json").read_text(encoding="utf-8"))
+        protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+        self.assertEqual(protocol["protocol_id"], state["protocol_id"])
+        self.assertEqual(protocol["protocol_id"], state["runs"][0]["protocol_id"])
+        self.assertEqual(protocol["confirmation"]["protocol_hash"], state["protocol_sha256"])
+        self.assertNotIn(protocol["research_question"], json.dumps(state, ensure_ascii=False))
+        self.assertEqual(1, len(self.csv_rows(self.state / "paper-ledger.csv")))
+
+    def test_protocol_mismatch_rejects_before_changing_persistent_state(self) -> None:
+        first_protocol = self.protocol()
+        first_fixture = self.protocol_fixture(
+            "first-fixture.json",
+            "10.1000/first-protocol",
+            "Low-temperature lithium-ion battery heating experiment",
+        )
+        first = self.run_protocol_tracker(
+            first_protocol, first_fixture, "first-run", "2026-07-08"
+        )
+        self.assertEqual(0, first.returncode, first.stderr or first.stdout)
+        state_path = self.state / "tracker-state.json"
+        ledger_path = self.state / "paper-ledger.csv"
+        state_bytes = state_path.read_bytes()
+        ledger_bytes = ledger_path.read_bytes()
+
+        second_protocol = self.protocol(
+            "second-protocol.json", "fast charging lithium-ion battery degradation"
+        )
+        second_fixture = self.protocol_fixture(
+            "second-fixture.json",
+            "10.1000/second-protocol",
+            "Fast charging lithium-ion battery degradation experiment",
+        )
+        second = self.run_protocol_tracker(
+            second_protocol, second_fixture, "rejected-run", "2026-07-09"
+        )
+
+        self.assertNotEqual(0, second.returncode)
+        self.assertIn("tracker state belongs to protocol", second.stderr)
+        self.assertEqual(state_bytes, state_path.read_bytes())
+        self.assertEqual(ledger_bytes, ledger_path.read_bytes())
+        self.assertFalse((self.root / "rejected-run").exists())
+
+    def test_same_protocol_can_append_a_later_snapshot(self) -> None:
+        protocol_path = self.protocol()
+        first_fixture = self.protocol_fixture(
+            "first-fixture.json", "10.1000/same-first",
+            "Low-temperature lithium-ion battery heating experiment",
+        )
+        second_fixture = self.protocol_fixture(
+            "second-fixture.json", "10.1000/same-second",
+            "Low-temperature lithium-ion battery heating cell experiment",
+        )
+        first = self.run_protocol_tracker(
+            protocol_path, first_fixture, "same-run-1", "2026-07-08"
+        )
+        second = self.run_protocol_tracker(
+            protocol_path, second_fixture, "same-run-2", "2026-07-09"
+        )
+
+        self.assertEqual(0, first.returncode, first.stderr or first.stdout)
+        self.assertEqual(0, second.returncode, second.stderr or second.stdout)
+        state = json.loads((self.state / "tracker-state.json").read_text(encoding="utf-8"))
+        protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
+        self.assertEqual(protocol["protocol_id"], state["protocol_id"])
+        self.assertEqual(2, len(state["runs"]))
+        self.assertEqual(2, len(self.csv_rows(self.state / "paper-ledger.csv")))
 
     def test_deduplicates_against_prior_by_doi_then_title_and_author(self) -> None:
         first = self.ledger(

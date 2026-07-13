@@ -9,7 +9,7 @@ Maintain an append-preserving literature ledger and report only what is new or m
 
 ## Reuse Finder
 
-Use Finder for public discovery, imports, journal-pool screening, warning-list exclusion, and within-run deduplication. Tracker invokes `../finder/scripts/finder.py` with the shared profiles and `--skip-download`; it does not reimplement those policies.
+Use Finder for public discovery, imports, journal-pool screening, warning-list exclusion, and within-run deduplication. Tracker passes a confirmed Search Protocol 1.0 to `../finder/scripts/finder.py` unchanged and does not reimplement its queries or policies.
 
 Read [state-and-output-contract.md](references/state-and-output-contract.md) before changing an existing tracker state.
 
@@ -19,19 +19,15 @@ Resolve paths from this skill directory. Set `--as-of` explicitly for reproducib
 
 ```bash
 python3 scripts/tracker.py run \
-  --query "low-temperature lithium-ion battery heating" \
+  --protocol <finder-output>/search-protocol.json \
   --state-dir <persistent-state-dir> \
   --output-dir <this-run-output-dir> \
-  --journal-profile ../../shared/journal-pool.csv \
-  --warning-profile ../../shared/warning-journals.csv \
-  --from-year 2021 \
-  --to-year 2026 \
   --as-of 2026-07-13
 ```
 
-Add repeated `--input <path>` values for CSV, TSV, RIS, BibTeX, or WoS/Scopus exports. To track an already completed Finder run without searching again, use `--current-ledger <finder-output>/02-paper-ledger.csv` by itself.
+Use legacy `--query` or repeated `--input` values only for v0.2-compatible tracking runs. Protocol mode rejects scientific CLI overrides. To track an already completed Finder run without searching again, use `--current-ledger <finder-output>/02-paper-ledger.csv` by itself.
 
-The persistent state contains no credentials or raw query text. Never add CNKI, browser sessions, cookies, API keys, or institutional login state. Use Downloader when full-text access is required.
+The persistent state records `protocol_id` and the confirmed protocol hash, but contains no credentials or raw research-question text. Never add CNKI, browser sessions, cookies, API keys, or institutional login state. Use Downloader when full-text access is required.
 
 ## Interpret Results
 

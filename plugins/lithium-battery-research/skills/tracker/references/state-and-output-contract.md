@@ -2,13 +2,13 @@
 
 ## Persistent State
 
-`tracker-state.json` stores schema version, profile hashes, record identity metadata, and deterministic run summaries. `paper-ledger.csv` uses Finder's ledger schema and is the cumulative source of paper metadata.
+`tracker-state.json` stores schema version, protocol ID/hash, profile hashes, record identity metadata, and deterministic run summaries. `paper-ledger.csv` uses Finder's ledger schema and is the cumulative source of paper metadata.
 
 - Preserve records that disappear from one search response.
 - Match by normalized DOI, then normalized title plus first author.
 - Set `first_seen` only once; update `last_seen` only when the record appears in the current snapshot.
 - Exclude retrieval timestamps, local full-text paths, and transient source errors from metadata fingerprints.
-- Store query hashes and input hashes, never credentials or raw query text.
+- Store protocol/query/input hashes, never credentials, raw query text, or the research question.
 
 ## Run Output
 

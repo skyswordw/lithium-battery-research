@@ -212,6 +212,32 @@ class FinderTests(unittest.TestCase):
             self.assertFalse(errors)
             self.assertEqual(1, sum("openalex.org" in url for url in second_calls))
 
+    def test_paginated_crossref_fallback_counts_unique_additions(self):
+        response = {"message": {"items": [{
+            "DOI": "10.1234/fallback-count", "title": ["Fallback battery heating"],
+            "container-title": ["Journal of Battery Research"], "ISSN": ["1234-5678"],
+            "type": "journal-article", "author": [{"given": "Alice", "family": "Smith"}],
+            "published-online": {"date-parts": [[2025, 1, 1]]},
+        }]}}
+
+        def fake_get(url, headers):
+            if "openalex.org" in url:
+                raise RuntimeError("OpenAlex unavailable")
+            return 200, {"content-type": "application/json"}, json.dumps(response).encode()
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"], limit=1, per_page=1, max_pages=1,
+                pool=self.pool, strict_only=False, http_get=fake_get,
+                checkpoint_root=Path(directory), source_report=report,
+            )
+        self.assertEqual(1, len(records))
+        self.assertTrue(errors)
+        crossref = next(item for item in report.records() if item["source"] == "Crossref")
+        self.assertEqual(1, crossref["unique_additions"])
+        self.assertTrue(crossref["fallback_used"])
+
     def test_download_url_rejects_credentials_and_private_hosts(self):
         with self.assertRaises(ValueError):
             finder.validate_download_url("https://user:secret@example.test/paper.pdf")
@@ -283,11 +309,90 @@ class FinderTests(unittest.TestCase):
                 "00-intake.md", "01-search-plan.md", "02-paper-ledger.csv", "03-download-queue.csv",
                 "04-human-check.md", "05-tryout-feedback.md", "06-search-manifest.json",
                 "07-source-status.json", "08-recall-report.md", "papers",
+                "search-protocol.json", "run-state.json",
             }
             self.assertEqual({p.name for p in output.iterdir()}, expected)
             with (output / "02-paper-ledger.csv").open(newline="") as handle:
                 rows = list(csv.DictReader(handle))
             self.assertEqual(rows[0]["decision"], "human-review")
+            protocol = json.loads((output / "search-protocol.json").read_text(encoding="utf-8"))
+            state = json.loads((output / "run-state.json").read_text(encoding="utf-8"))
+            self.assertEqual("confirmed", protocol["status"])
+            self.assertEqual(protocol["protocol_id"], state["protocol_id"])
+
+    def test_review_decisions_are_applied_with_protocol_audit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "result"
+            status = finder.main([
+                "run", "--query", "battery heating",
+                "--offline-fixture", str(FIXTURES / "openalex.json"),
+                "--journal-profile", str(FIXTURES / "journal-pool.csv"),
+                "--warning-profile", str(FIXTURES / "warning-profile.csv"),
+                "--skip-download", "--output-dir", str(output),
+            ])
+            self.assertEqual(0, status)
+            with (output / "02-paper-ledger.csv").open(encoding="utf-8", newline="") as handle:
+                row = next(csv.DictReader(handle))
+            decisions = root / "decisions.csv"
+            with decisions.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=("record_id", "decision", "reason"))
+                writer.writeheader()
+                writer.writerow({"record_id": row["record_id"], "decision": "include", "reason": "Researcher confirmed topic and article type"})
+            state_path = output / "run-state.json"
+            state = finder.run_state.load_run_state(state_path)
+            state = finder.run_state.with_run_findings(
+                state,
+                limitations=state.get("limitations", []),
+                review_reasons=["seed not recalled: 10.1000/missing", "1 unresolved human-review record(s)"],
+            )
+            finder.run_state.save_run_state(state_path, state)
+            applied = finder.main(["review", "--output-dir", str(output), "--apply", str(decisions)])
+            self.assertEqual(0, applied)
+            with (output / "02-paper-ledger.csv").open(encoding="utf-8", newline="") as handle:
+                updated = next(csv.DictReader(handle))
+            self.assertEqual("include", updated["decision"])
+            self.assertEqual("human-adjudication", updated["reason_code"])
+            with (output / "10-review-decisions.csv").open(encoding="utf-8", newline="") as handle:
+                audit = next(csv.DictReader(handle))
+            self.assertEqual(row["record_id"], audit["record_id"])
+            self.assertTrue(audit["protocol_id"].startswith("sp1-"))
+            final_state = finder.run_state.load_run_state(state_path)
+            self.assertEqual("review-required", final_state["state"])
+            self.assertEqual(["seed not recalled: 10.1000/missing"], final_state["review_reasons"])
+            with self.assertRaisesRegex(SystemExit, "only human-review"):
+                finder.main(["review", "--output-dir", str(output), "--apply", str(decisions)])
+
+    def test_review_cannot_override_hard_policy_exclusions(self):
+        warning = finder.finder_schema.empty_ledger_row(
+            record_id="paper-warning",
+            title="Warning-listed candidate",
+            source="OpenAlex",
+            warning_status="listed",
+            decision="human-review",
+        )
+        retracted = dict(warning, record_id="paper-retracted", warning_status="clear", publication_status="retracted")
+        self.assertIn("warning", finder._hard_policy_violation(warning, "include"))
+        self.assertIn("retracted", finder._hard_policy_violation(retracted, "include"))
+        self.assertEqual("", finder._hard_policy_violation(warning, "exclude"))
+
+    def test_missing_required_source_is_materialized_and_systematic_is_incomplete(self):
+        report = finder.SourceRunReport()
+        report.record_success("OpenAlex", "T1", hits=1, unique_additions=1)
+        protocol = {
+            "source_roles": [
+                {"source": "Publisher API", "tier": "T2", "role": "primary", "required": True}
+            ]
+        }
+        entries = finder._source_entries_for_protocol(report, protocol)
+        publisher = next(item for item in entries if item["source"] == "Publisher API")
+        self.assertEqual("not-configured", publisher["status"])
+        self.assertTrue(publisher["required"])
+        assessment = finder.run_state.assess_completion(
+            "systematic", entries, record_count=1
+        )
+        self.assertEqual("incomplete", assessment.state)
+        self.assertIn("Publisher API: not-configured", assessment.limitations)
 
     def test_skip_download_queue_omits_excluded_records(self):
         with tempfile.TemporaryDirectory() as tmp:

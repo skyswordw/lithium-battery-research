@@ -1,0 +1,36 @@
+{
+  "mode": "quick",
+  "workflow": "quick-search",
+  "research_question": "Which internal heating methods improve low-temperature lithium-ion battery operation?",
+  "battery_chemistries": ["lithium-ion"],
+  "system_levels": ["cell", "pack"],
+  "operating_conditions": ["low temperature"],
+  "interventions": ["internal heating"],
+  "outcomes": ["heating rate", "temperature uniformity"],
+  "evidence_types": ["metadata", "experiment"],
+  "study_designs": ["experimental research"],
+  "inclusion_criteria": ["Research Article"],
+  "exclusion_criteria": ["Review", "Conference Paper"],
+  "year_range": {"from": 2020, "to": 2025},
+  "journal_pool_mode": "strict-and-supplement",
+  "concept_groups": {
+    "required": [
+      {"name": "battery", "terms": ["lithium-ion battery", "Li-ion battery"]},
+      {"name": "condition", "terms": ["low temperature", "cold start"]}
+    ],
+    "optional": [
+      {"name": "heating", "terms": ["internal heating", "pulse heating"]}
+    ],
+    "exclude": [
+      {"name": "review", "terms": ["review", "perspective"]}
+    ]
+  },
+  "source_roles": [
+    {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": true},
+    {"source": "Crossref", "tier": "T1", "role": "verification", "required": false}
+  ],
+  "ranking": "composite",
+  "pagination": {"limit": 100, "per_page": 100, "max_pages": 1},
+  "assumptions": ["Search both configured journal tiers"],
+  "unresolved_questions": ["Whether module-level studies should be grouped with pack studies"]
+}

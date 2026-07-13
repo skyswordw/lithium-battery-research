@@ -18,6 +18,7 @@ from source_runtime import (
     HttpRequestError,
     RetryPolicy,
     RetryingHttp,
+    SOURCE_STATUSES,
     SOURCE_TIERS,
     SourceRunReport,
     add_polite_mailto,
@@ -60,6 +61,7 @@ class SourceRuntimeTests(unittest.TestCase):
         self.assertEqual(len(transport.calls), 2)
         self.assertIn("mailto=researcher%40example.org", transport.calls[0][0])
         self.assertIn("mailto:researcher@example.org", transport.calls[0][1]["User-Agent"])
+        self.assertIn("finder/0.3", transport.calls[0][1]["User-Agent"])
         self.assertEqual(transport.calls[0][2], 4.0)
 
     def test_polite_mailto_is_not_leaked_to_unrelated_hosts(self):
@@ -104,11 +106,51 @@ class SourceRuntimeTests(unittest.TestCase):
 
         self.assertEqual({record["tier"] for record in records}, set(SOURCE_TIERS))
         self.assertTrue(all({
-            "source", "tier", "availability", "hits", "unique_additions", "failures", "fallback_used"
+            "source", "tier", "status", "availability", "hits", "unique_additions",
+            "failures", "errors", "fallback_used"
         }.issubset(record) for record in records))
         semantic = next(record for record in records if record["source"] == "Semantic Scholar")
+        self.assertEqual(set(SOURCE_STATUSES), {
+            "success", "zero-results", "partial", "failed", "skipped", "not-configured"
+        })
+        self.assertEqual(semantic["status"], "failed")
         self.assertEqual(semantic["availability"], "unavailable")
         self.assertTrue(semantic["fallback_used"])
+
+    def test_source_status_distinguishes_zero_skipped_and_structured_failure(self):
+        report = SourceRunReport(include_defaults=False)
+        report.record_success("OpenAlex", "T1", hits=0, unique_additions=0)
+        report.record_skipped("Semantic Scholar", "T2", "not requested")
+        report.record_failure(
+            "Crossref",
+            "T1",
+            HttpRequestError(
+                "HTTP 503 after 3 attempt(s)",
+                url="https://api.crossref.org/works",
+                attempts=3,
+                status=503,
+                retryable=True,
+            ),
+            stage="search",
+        )
+        records = {record["source"]: record for record in report.records()}
+
+        self.assertEqual("zero-results", records["OpenAlex"]["status"])
+        self.assertEqual("skipped", records["Semantic Scholar"]["status"])
+        error = records["Crossref"]["errors"][0]
+        self.assertEqual(
+            {
+                "code": "http-503",
+                "type": "HttpRequestError",
+                "message": "HTTP 503 after 3 attempt(s)",
+                "retryable": True,
+                "attempts": 3,
+                "http_status": 503,
+                "stage": "search",
+                "page": None,
+            },
+            error,
+        )
 
     def test_success_after_recorded_failure_remains_partial(self):
         report = SourceRunReport()
@@ -138,6 +180,7 @@ class SourceRuntimeTests(unittest.TestCase):
         self.assertEqual(records["OpenAlex"]["availability"], "available")
         self.assertEqual(records["Crossref"]["availability"], "unavailable")
         self.assertIn("HTTP 503", records["Crossref"]["failures"][0])
+        self.assertEqual("preflight", records["Crossref"]["errors"][0]["stage"])
 
     def test_preflight_rejects_malformed_success_payload(self):
         transport = SequenceTransport([(200, {}, b"{}")])
@@ -238,6 +281,9 @@ class SourceRuntimeTests(unittest.TestCase):
             self.assertEqual(first.completed_pages, [1])
             status = next(record for record in first_report.records() if record["source"] == "OpenAlex")
             self.assertEqual(status["availability"], "partial")
+            self.assertEqual("pagination", status["errors"][0]["stage"])
+            self.assertEqual(2, status["errors"][0]["page"])
+            self.assertEqual(status["errors"][0], first.error)
 
             second_calls = []
 
@@ -264,6 +310,38 @@ class SourceRuntimeTests(unittest.TestCase):
                 store.load_completed(
                     query="battery", source="OpenAlex", tier="T1", page=1
                 )
+
+    def test_checkpoint_identity_is_namespaced_by_protocol(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = CheckpointStore(tmp, protocol_id="sp1-first")
+            second = CheckpointStore(tmp, protocol_id="sp1-second")
+            first_path = first.save_completed(
+                query="battery",
+                source="OpenAlex",
+                tier="T1",
+                page=1,
+                payload={"results": [{"id": "W1"}]},
+            )
+            second_path = second.save_completed(
+                query="battery",
+                source="OpenAlex",
+                tier="T1",
+                page=1,
+                payload={"results": [{"id": "W2"}]},
+            )
+
+            self.assertNotEqual(first_path, second_path)
+            self.assertIn("protocol-sp1-first", first_path.parts)
+            self.assertEqual(
+                "W1",
+                first.load_completed(
+                    query="battery", source="OpenAlex", tier="T1", page=1
+                )["results"][0]["id"],
+            )
+            self.assertEqual(
+                "sp1-first",
+                json.loads(first_path.read_text(encoding="utf-8"))["protocol_id"],
+            )
 
 
 if __name__ == "__main__":

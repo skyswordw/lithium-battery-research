@@ -1,0 +1,93 @@
+{
+  "schema_version": "1.0",
+  "skill": "finder",
+  "language": "zh-CN",
+  "reference_date": "2026-07-13",
+  "prompts": [
+    {
+      "id": "quick-orientation",
+      "prompt": "先帮我摸一下 2021 年以来低温锂离子电池内部加热都有哪些研究路线，重点看实验研究。",
+      "context_files": []
+    },
+    {
+      "id": "systematic-confirm-first",
+      "prompt": "系统检索一下电池包低温预热研究。范围先整理成检索方案让我确认，确认前不要开始查数据库。",
+      "context_files": []
+    },
+    {
+      "id": "import-screening",
+      "prompt": "我有 WoS 和 Scopus 导出的两批记录，帮我合并去重，只保留研究论文并说明每条排除原因。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-wos-import.csv",
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-scopus-import.csv"
+      ]
+    },
+    {
+      "id": "seed-recall",
+      "prompt": "这三篇是我确定相关的种子论文。检索结束后逐篇告诉我有没有找回，没找回的原因是什么。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-systematic-intake.json",
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-openalex.json"
+      ]
+    },
+    {
+      "id": "citation-gap",
+      "prompt": "在现有结果上沿参考文献和被引文献再查一轮，新增很少时也不要把它说成已经查全。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-citation-edges.json"
+      ]
+    },
+    {
+      "id": "experiment-only",
+      "prompt": "只看做过电芯或电池包实验的工作，纯仿真、纯综述和会议论文先排除。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-openalex.json"
+      ]
+    },
+    {
+      "id": "exclude-material-only",
+      "prompt": "不要只做电极材料改性的文章，我关心的是低温工况下的加热方法、控制和热管理。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-openalex.json"
+      ]
+    },
+    {
+      "id": "partial-source",
+      "prompt": "OpenAlex 查到一半超时了，保留已经拿到的记录，并把没完成的来源和页数说清楚。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-failure-schedules.json"
+      ]
+    },
+    {
+      "id": "resume-interrupted",
+      "prompt": "继续上次中断的系统检索，不要重新请求已经成功保存的页面。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-resume-state.json",
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-failure-schedules.json"
+      ]
+    },
+    {
+      "id": "review-decisions",
+      "prompt": "把需要人工确认的论文列出来，我确认后把决定写回论文清单，但不要记录我的姓名。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-import.csv",
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-openalex.json"
+      ]
+    },
+    {
+      "id": "protocol-change",
+      "prompt": "把时间范围从 2020 年以后改成 2018 年以后，再运行时不要沿用旧的确认和断点。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-systematic-intake.json",
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-resume-state.json"
+      ]
+    },
+    {
+      "id": "institutional-handoff",
+      "prompt": "开放获取的全文可以直接获取，其他论文只整理待获取清单，不要保存登录状态，也不要尝试绕过访问限制。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/finder-v03-openalex.json"
+      ]
+    }
+  ]
+}

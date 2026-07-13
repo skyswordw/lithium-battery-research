@@ -58,6 +58,7 @@ def preflight_sources(
             report.record_failure(
                 endpoint.source,
                 endpoint.tier,
-                f"preflight {type(exc).__name__}: {exc}",
+                exc,
+                stage="preflight",
             )
     return report

@@ -1,0 +1,33 @@
+{
+  "mode": "systematic",
+  "workflow": "systematic-search",
+  "research_question": "Which heating methods improve low-temperature lithium-ion battery operation?",
+  "battery_chemistries": ["lithium-ion"],
+  "system_levels": ["cell", "pack"],
+  "operating_conditions": ["low temperature"],
+  "interventions": ["internal heating", "external heating"],
+  "outcomes": ["heating rate", "energy consumption"],
+  "evidence_types": ["metadata", "experiment"],
+  "study_designs": ["experimental research"],
+  "inclusion_criteria": ["Research Article"],
+  "exclusion_criteria": ["Review"],
+  "year_range": {"from": 2020, "to": 2025},
+  "journal_pool_mode": "strict-and-supplement",
+  "concept_groups": {
+    "required": [
+      {"name": "battery", "terms": ["lithium-ion battery", "Li-ion battery"]},
+      {"name": "condition", "terms": ["low temperature", "cold start"]}
+    ],
+    "optional": [
+      {"name": "heating", "terms": ["battery heating", "preheating"]}
+    ],
+    "exclude": []
+  },
+  "source_roles": [
+    {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": true},
+    {"source": "Crossref", "tier": "T1", "role": "verification", "required": true}
+  ],
+  "ranking": "composite",
+  "assumptions": [],
+  "unresolved_questions": ["Whether module-level studies should be included with pack-level studies"]
+}

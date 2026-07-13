@@ -35,6 +35,14 @@ SOURCE_TIERS: dict[str, tuple[str, ...]] = {
     "T2": ("Semantic Scholar", "publisher metadata"),
     "T3": ("WoS import", "Scopus import"),
 }
+SOURCE_STATUSES = (
+    "success",
+    "zero-results",
+    "partial",
+    "failed",
+    "skipped",
+    "not-configured",
+)
 
 
 class HttpRequestError(RuntimeError):
@@ -178,7 +186,7 @@ class RetryingHttp:
     def get(self, url: str, headers: Mapping[str, str] | None = None) -> HttpResponse:
         request_url = add_polite_mailto(url, self.mailto)
         request_headers = dict(headers or {})
-        agent = "lithium-battery-research-finder/0.2"
+        agent = "lithium-battery-research-finder/0.3"
         if self.mailto and (urllib.parse.urlsplit(request_url).hostname or "").casefold() in POLITE_API_HOSTS:
             agent += f" (mailto:{self.mailto})"
         request_headers.setdefault("User-Agent", agent)
@@ -221,22 +229,71 @@ class RetryingHttp:
 class SourceStatus:
     source: str
     tier: str
+    status: str = "not-configured"
     availability: str = "not-checked"
     hits: int = 0
     unique_additions: int = 0
     failures: list[str] = dataclasses.field(default_factory=list)
+    errors: list[dict[str, Any]] = dataclasses.field(default_factory=list)
     fallback_used: bool = False
 
     def as_dict(self) -> dict[str, Any]:
         return {
             "source": self.source,
             "tier": self.tier,
+            "status": self.status,
             "availability": self.availability,
             "hits": self.hits,
             "unique_additions": self.unique_additions,
             "failures": list(self.failures),
+            "errors": [dict(error) for error in self.errors],
             "fallback_used": self.fallback_used,
         }
+
+
+def structured_source_error(
+    failure: str | BaseException | Mapping[str, Any],
+    *,
+    code: str = "",
+    stage: str = "",
+    page: int | None = None,
+    retryable: bool | None = None,
+    attempts: int | None = None,
+    http_status: int | None = None,
+) -> dict[str, Any]:
+    """Return a stable, JSON-safe source error without discarding legacy messages."""
+
+    if isinstance(failure, Mapping):
+        message = str(failure.get("message") or failure.get("error") or "unknown failure").strip()
+        error_type = str(failure.get("type") or "SourceError").strip()
+        code = str(failure.get("code") or code).strip()
+        stage = str(failure.get("stage") or stage).strip()
+        page = failure.get("page", page)
+        retryable = failure.get("retryable", retryable)
+        attempts = failure.get("attempts", attempts)
+        http_status = failure.get("http_status", http_status)
+    else:
+        message = str(failure).strip() or "unknown failure"
+        error_type = type(failure).__name__ if isinstance(failure, BaseException) else "SourceError"
+        if isinstance(failure, HttpRequestError):
+            retryable = failure.retryable if retryable is None else retryable
+            attempts = failure.attempts if attempts is None else attempts
+            http_status = failure.status if http_status is None else http_status
+            if not code:
+                code = f"http-{failure.status}" if failure.status is not None else "request-failed"
+
+    if not code:
+        code = "source-failed"
+    return {
+        "code": code,
+        "type": error_type or "SourceError",
+        "message": message,
+        "retryable": retryable if isinstance(retryable, bool) else None,
+        "attempts": attempts if isinstance(attempts, int) and attempts >= 0 else None,
+        "http_status": http_status if isinstance(http_status, int) else None,
+        "stage": stage,
+        "page": page if isinstance(page, int) and page >= 1 else None,
+    }
 
 
 class SourceRunReport:
@@ -269,6 +326,7 @@ class SourceRunReport:
             raise ValueError("source counts must satisfy 0 <= unique_additions <= hits")
         status = self.ensure(source, tier)
         status.availability = "partial" if status.failures else "available"
+        status.status = "partial" if status.failures else "success" if hits else "zero-results"
         status.hits = hits
         status.unique_additions = unique_additions
         status.fallback_used = status.fallback_used or fallback_used
@@ -278,11 +336,17 @@ class SourceRunReport:
         self,
         source: str,
         tier: str,
-        failure: str,
+        failure: str | BaseException | Mapping[str, Any],
         *,
         hits: int = 0,
         unique_additions: int = 0,
         fallback_used: bool = False,
+        code: str = "",
+        stage: str = "",
+        page: int | None = None,
+        retryable: bool | None = None,
+        attempts: int | None = None,
+        http_status: int | None = None,
     ) -> SourceStatus:
         if hits < 0 or unique_additions < 0 or unique_additions > hits:
             raise ValueError("source counts must satisfy 0 <= unique_additions <= hits")
@@ -290,10 +354,46 @@ class SourceRunReport:
         status.hits = max(status.hits, hits)
         status.unique_additions = max(status.unique_additions, unique_additions)
         status.availability = "partial" if status.hits else "unavailable"
-        message = str(failure).strip() or "unknown failure"
+        status.status = "partial" if status.hits else "failed"
+        error = structured_source_error(
+            failure,
+            code=code,
+            stage=stage,
+            page=page,
+            retryable=retryable,
+            attempts=attempts,
+            http_status=http_status,
+        )
+        message = error["message"]
         if message not in status.failures:
             status.failures.append(message)
+        if error not in status.errors:
+            status.errors.append(error)
         status.fallback_used = status.fallback_used or fallback_used
+        return status
+
+    def record_skipped(self, source: str, tier: str, reason: str = "") -> SourceStatus:
+        status = self.ensure(source, tier)
+        status.status = "skipped"
+        status.availability = "not-checked"
+        status.hits = 0
+        status.unique_additions = 0
+        status.errors = []
+        status.fallback_used = False
+        status.failures = []
+        if reason:
+            status.failures = [str(reason).strip()]
+        return status
+
+    def record_not_configured(self, source: str, tier: str) -> SourceStatus:
+        status = self.ensure(source, tier)
+        status.status = "not-configured"
+        status.availability = "not-checked"
+        status.hits = 0
+        status.unique_additions = 0
+        status.failures = []
+        status.errors = []
+        status.fallback_used = False
         return status
 
     def records(self) -> list[dict[str, Any]]:
@@ -346,8 +446,18 @@ class CheckpointStore:
 
     schema_version = "1"
 
-    def __init__(self, root: Path | str) -> None:
+    def __init__(self, root: Path | str, protocol_id: str | None = None) -> None:
         self.root = Path(root)
+        value = unicodedata.normalize("NFKC", str(protocol_id or "")).strip()
+        if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}", value):
+            raise ValueError("protocol_id must be a path-safe identifier")
+        self.protocol_id = value or None
+
+    @property
+    def namespace_root(self) -> Path:
+        if self.protocol_id is None:
+            return self.root
+        return self.root / f"protocol-{self.protocol_id}"
 
     def page_path(
         self,
@@ -357,7 +467,7 @@ class CheckpointStore:
         parameters: Mapping[str, Any] | None = None,
     ) -> Path:
         run_id = query_id(query, parameters)
-        return self.root / run_id / _path_token(source, "source") / f"page-{page:06d}.json"
+        return self.namespace_root / run_id / _path_token(source, "source") / f"page-{page:06d}.json"
 
     def save_completed(
         self,
@@ -385,6 +495,8 @@ class CheckpointStore:
             "status": "completed",
             "payload": payload,
         }
+        if self.protocol_id is not None:
+            document["protocol_id"] = self.protocol_id
         path = self.page_path(query, source, page, canonical_parameters)
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary: Path | None = None
@@ -429,6 +541,8 @@ class CheckpointStore:
             "page": page,
             "status": "completed",
         }
+        if self.protocol_id is not None:
+            expected["protocol_id"] = self.protocol_id
         mismatched = [key for key, value in expected.items() if document.get(key) != value]
         if mismatched or "payload" not in document:
             fields = ", ".join(mismatched or ["payload"])
@@ -456,6 +570,7 @@ class PageRunResult:
     resumed_pages: list[int] = dataclasses.field(default_factory=list)
     failed_page: int | None = None
     failure: str = ""
+    error: dict[str, Any] | None = None
 
     @property
     def complete(self) -> bool:
@@ -528,10 +643,11 @@ def run_paginated(
             except Exception as exc:
                 result.failed_page = page
                 result.failure = f"{type(exc).__name__}: {exc}"
+                result.error = structured_source_error(exc, stage="pagination", page=page)
                 status_report.record_failure(
                     source,
                     tier,
-                    result.failure,
+                    result.error,
                     hits=hits,
                     unique_additions=unique_additions,
                     fallback_used=fallback_used,

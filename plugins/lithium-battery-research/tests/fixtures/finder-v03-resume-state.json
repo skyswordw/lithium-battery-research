@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "protocol_id": "sp1-11111111111111111111",
+  "protocol_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+  "state": "paused",
+  "source": "OpenAlex",
+  "query": "low-temperature battery heating",
+  "completed_pages": [1],
+  "next_page": 2,
+  "request_fingerprint": "fixture-request-page-2",
+  "limitations": ["retrieval stopped after the first completed page"]
+}

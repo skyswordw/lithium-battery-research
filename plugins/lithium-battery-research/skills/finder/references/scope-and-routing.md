@@ -13,18 +13,18 @@ Use one or two primary routes per search:
 7. safety: internal short circuit, thermal runaway, detection, propagation, mitigation;
 8. aging and lifetime: mechanisms, accelerated tests, prediction, uncertainty, second life.
 
-Translate the question into auditable concept groups. Finder adds lithium-battery, cold-condition, and thermal-process synonyms only when the query activates those concepts. Record every group in the search manifest.
+Translate the question into `required`, `optional`, and `exclude` concept groups. Terms within a group use OR; required groups use AND; optional groups produce expansion queries; exclusions are applied during metadata screening. Record every group in the protocol and manifest.
 
 ## Search Modes
 
-- `quick`: one initial result page by default; suitable for orientation and boundary refinement.
-- `systematic`: multiple queries and pages with explicit `--confirm-scope`; suitable for reproducible retrieval.
-- Imports plus a query screen imported records without network discovery unless `--search-with-import` is set.
+- `quick`: one initial result page by default; save assumptions and an implicitly confirmed protocol.
+- `systematic`: multiple queries and pages; run `plan`, resolve open questions, and execute only after `confirm`.
+- `import`: screen supplied records offline by default. Public discovery runs only when configured as a T1/T2 protocol source.
 
 ## Journal Pool
 
 - Default: strict and supplement tiers.
-- `--strict-only`: exclude supplement records with an explicit reason.
+- `journal_pool_mode=strict-only`: exclude supplement records with an explicit reason.
 - Match normalized journal title and ISSN/EISSN.
 - Candidate labels are configured screening metadata, not current official ranking claims.
 
@@ -35,7 +35,7 @@ Translate the question into auditable concept groups. Finder adds lithium-batter
 - T3: user-supplied WoS, Scopus, CSV, RIS, or BibTeX exports.
 - Manual: institution-authorized or anti-automation access that requires user control.
 
-Preflight T1, use finite retries for 429/timeouts/5xx, checkpoint completed pages, and preserve partial results. Record availability, hits, unique additions, failure reason, and fallback use per source.
+Preflight configured public sources, use finite retries for 429/timeouts/5xx, checkpoint completed pages under `protocol_id`, and preserve partial results. Record status, availability, hits, unique additions, structured failure, and fallback use per source.
 
 ## Recall And Stopping
 

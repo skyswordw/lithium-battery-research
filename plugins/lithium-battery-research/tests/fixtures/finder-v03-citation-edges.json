@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "seed": {"doi": "10.7777/finder.v03.001", "openalex_id": "W3000000001"},
+  "references": [
+    {"openalex_id": "W3000000201", "doi": "10.7777/finder.v03.ref.001"},
+    {"openalex_id": "W3000000202", "doi": "10.7777/finder.v03.ref.002"}
+  ],
+  "cited_by": [
+    {"openalex_id": "W3000000301", "doi": "10.7777/finder.v03.cited.001"},
+    {"openalex_id": "W3000000302", "doi": "10.7777/finder.v03.001"}
+  ]
+}

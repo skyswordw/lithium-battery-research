@@ -1,7 +1,7 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.2.0",
-  "description": "Find, screen, acquire, cite, read, compare, and track lithium-battery research papers with versioned ledgers and traceable source, relevance, quality, and evidence policies.",
+  "version": "0.3.0",
+  "description": "Plan, find, screen, acquire, cite, read, compare, and track lithium-battery research papers with reproducible search protocols and traceable evidence policies.",
   "author": {
     "name": "Lithium Battery Research Maintainers"
   },
@@ -19,7 +19,7 @@
   "interface": {
     "displayName": "Lithium Battery Research",
     "shortDescription": "Traceable lithium-battery literature workflows",
-    "longDescription": "Run quick or systematic paper searches, apply a configured lithium-battery journal profile, exclude warning-list and non-research records, screen topic relevance and publication quality, check seed-paper recall, acquire and verify lawful full texts, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
+    "longDescription": "Plan reproducible quick or confirmed systematic searches, apply a configured lithium-battery journal profile, exclude warning-list and non-research records, screen topic relevance and publication quality, check seed-paper recall, acquire and verify lawful full texts, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
     "developerName": "Lithium Battery Research Maintainers",
     "category": "Education",
     "capabilities": [

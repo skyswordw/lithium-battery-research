@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "schedules": [
+    {
+      "id": "rate-limit-then-success",
+      "source": "OpenAlex",
+      "requests": [
+        {"status": 429, "headers": {"Retry-After": "0"}, "json": {"error": "rate limited"}},
+        {"status": 200, "headers": {}, "json": {"meta": {"next_cursor": null}, "results": []}}
+      ]
+    },
+    {
+      "id": "permanent-service-unavailable",
+      "source": "Crossref",
+      "requests": [
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}},
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}},
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}},
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}}
+      ]
+    },
+    {
+      "id": "malformed-success-response",
+      "source": "OpenAlex",
+      "requests": [
+        {"status": 200, "headers": {"Content-Type": "application/json"}, "raw_body": "{not-json"}
+      ]
+    },
+    {
+      "id": "transport-timeout-then-success",
+      "source": "OpenAlex",
+      "requests": [
+        {"raise": {"type": "TimeoutError", "message": "simulated transport timeout"}},
+        {"status": 200, "headers": {}, "json": {"meta": {"next_cursor": null}, "results": []}}
+      ]
+    },
+    {
+      "id": "pagination-interrupted-after-checkpoint",
+      "source": "OpenAlex",
+      "requests": [
+        {
+          "status": 200,
+          "headers": {},
+          "json": {
+            "meta": {"next_cursor": "cursor-page-2"},
+            "results": [{"id": "https://openalex.org/W3000000099", "title": "Checkpoint page record"}]
+          }
+        },
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}},
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}},
+        {"status": 503, "headers": {}, "json": {"error": "service unavailable"}}
+      ]
+    }
+  ]
+}
