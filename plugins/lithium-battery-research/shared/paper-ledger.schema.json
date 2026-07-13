@@ -1,0 +1,340 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/skyswordw/lithium-battery-research/blob/main/plugins/lithium-battery-research/shared/paper-ledger.schema.json",
+  "title": "Lithium Battery Research Paper Ledger Row",
+  "description": "Version 2 public CSV row contract shared by Finder, Reader, and Tracker. Every CSV cell is represented as a string; list-valued cells use semicolon-separated values.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "record_id",
+    "title",
+    "abstract",
+    "doi",
+    "authors",
+    "first_author",
+    "issn",
+    "journal",
+    "year",
+    "journal_tier",
+    "cas_zone_candidate",
+    "warning_status",
+    "warning_list_match_edition",
+    "document_type",
+    "author_keywords",
+    "concepts",
+    "topic_tags",
+    "matched_topic_groups",
+    "matched_keywords",
+    "topic_relevance",
+    "evidence_level",
+    "relevance_score",
+    "publication_status",
+    "quality_status",
+    "quality_alert",
+    "replacement_doi",
+    "decision",
+    "decision_reason",
+    "reason_code",
+    "source_tier",
+    "source",
+    "source_record_ids",
+    "source_count",
+    "retrieved_at",
+    "ranking_mode",
+    "citation_count",
+    "seed_similarity",
+    "rank_score",
+    "oa_status",
+    "pdf_url",
+    "fulltext_status",
+    "fulltext_path",
+    "human_check",
+    "source_errors"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "2.0",
+      "description": "Public paper-ledger contract version."
+    },
+    "record_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable local paper identifier derived from DOI or normalized title and first author."
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Best available publication title."
+    },
+    "abstract": {
+      "type": "string",
+      "description": "Best available abstract; empty when no source supplied one."
+    },
+    "doi": {
+      "type": "string",
+      "description": "Normalized lowercase DOI without a URL prefix; empty when unresolved."
+    },
+    "authors": {
+      "type": "string",
+      "description": "Semicolon-separated author display names."
+    },
+    "first_author": {
+      "type": "string",
+      "description": "First author display name used by DOI-free deduplication."
+    },
+    "issn": {
+      "type": "string",
+      "description": "Semicolon-separated print or electronic ISSNs."
+    },
+    "journal": {
+      "type": "string",
+      "description": "Normalized journal display name."
+    },
+    "year": {
+      "type": "string",
+      "pattern": "^(?:|(?:19|20)\\d{2})$",
+      "description": "Four-digit publication year, or empty when unresolved."
+    },
+    "journal_tier": {
+      "type": "string",
+      "enum": ["strict", "supplement", "outside-pool", "unknown"],
+      "description": "Configured journal-pool tier; it is not topical evidence."
+    },
+    "cas_zone_candidate": {
+      "type": "string",
+      "description": "Configured CAS major-zone candidate label, never an institutional verification claim."
+    },
+    "warning_status": {
+      "type": "string",
+      "enum": ["clear", "listed", "unclear"],
+      "description": "Normalized historical CAS warning-list check result."
+    },
+    "warning_list_match_edition": {
+      "type": "string",
+      "description": "Semicolon-separated warning-list editions that matched, empty when clear."
+    },
+    "document_type": {
+      "type": "string",
+      "description": "Best normalized document-type judgment with unresolved cases sent to human review."
+    },
+    "author_keywords": {
+      "type": "string",
+      "description": "Semicolon-separated author keywords from source metadata."
+    },
+    "concepts": {
+      "type": "string",
+      "description": "Semicolon-separated controlled concepts or subject terms supplied by sources."
+    },
+    "topic_tags": {
+      "type": "string",
+      "description": "Semicolon-separated neutral routing tags; journal-derived tags do not count as topical evidence."
+    },
+    "matched_topic_groups": {
+      "type": "string",
+      "description": "Semicolon-separated confirmed concept-group names matched in title, abstract, author keywords, or concepts."
+    },
+    "matched_keywords": {
+      "type": "string",
+      "description": "Semicolon-separated normalized query or concept terms that produced the relevance score."
+    },
+    "topic_relevance": {
+      "type": "string",
+      "enum": ["high", "medium", "low", "unclear"],
+      "description": "Deterministic lexical relevance judgment; unclear means evidence or criteria were insufficient."
+    },
+    "evidence_level": {
+      "type": "string",
+      "enum": ["title", "abstract", "metadata"],
+      "description": "Strongest topical evidence used: abstract, title, or topical metadata such as author keywords and concepts. Journal and year never qualify."
+    },
+    "relevance_score": {
+      "type": "string",
+      "pattern": "^(?:0(?:\\.\\d+)?|1(?:\\.0+)?)$",
+      "description": "Deterministic relevance score normalized to the inclusive range 0 to 1 for ordering. Raw score thresholds remain in the relevance assessment trace."
+    },
+    "publication_status": {
+      "type": "string",
+      "enum": ["normal", "retracted", "correction", "expression-of-concern", "replaced", "unclear"],
+      "description": "Metadata-level publication status covering retraction, correction, concern, and DOI replacement checks."
+    },
+    "quality_status": {
+      "type": "string",
+      "enum": ["clear", "flagged", "unchecked", "unclear"],
+      "description": "Overall metadata-level publication quality gate."
+    },
+    "quality_alert": {
+      "type": "string",
+      "description": "Semicolon-separated retraction, correction, concern, replacement, or document-type alerts."
+    },
+    "replacement_doi": {
+      "type": "string",
+      "description": "Normalized DOI that updates or replaces this work, empty when none is known."
+    },
+    "decision": {
+      "type": "string",
+      "enum": ["include", "exclude", "human-review"],
+      "description": "Canonical screening decision used by every plugin Skill."
+    },
+    "decision_reason": {
+      "type": "string",
+      "description": "Human-readable explanation; required for exclusions and human-review records."
+    },
+    "reason_code": {
+      "type": "string",
+      "description": "Stable machine-readable screening reason code."
+    },
+    "source_tier": {
+      "type": "string",
+      "enum": ["T1", "T2", "T3", "manual", "mixed", "unknown"],
+      "description": "Best provenance tier: public primary APIs, secondary metadata, user exports, manual, or merged."
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Semicolon-separated metadata source names."
+    },
+    "source_record_ids": {
+      "type": "string",
+      "description": "Semicolon-separated source-native record identifiers."
+    },
+    "source_count": {
+      "type": "string",
+      "pattern": "^[1-9]\\d*$",
+      "description": "Number of distinct metadata sources merged into the row."
+    },
+    "retrieved_at": {
+      "type": "string",
+      "description": "ISO 8601 retrieval timestamp or date."
+    },
+    "ranking_mode": {
+      "type": "string",
+      "enum": ["relevance", "latest", "citations", "composite", "seed-similarity", "unranked"],
+      "description": "User-selected ordering mode; it does not change screening evidence."
+    },
+    "citation_count": {
+      "type": "string",
+      "pattern": "^(?:|0|[1-9]\\d*)$",
+      "description": "Non-negative citation count used only for ordering, with source and retrieval time retained elsewhere."
+    },
+    "seed_similarity": {
+      "type": "string",
+      "pattern": "^(?:|0(?:\\.\\d+)?|1(?:\\.0+)?)$",
+      "description": "Optional deterministic similarity in the inclusive range 0 to 1."
+    },
+    "rank_score": {
+      "type": "string",
+      "pattern": "^(?:|-?\\d+(?:\\.\\d+)?)$",
+      "description": "Optional mode-specific ordering score; never evidence that a claim is true."
+    },
+    "oa_status": {
+      "type": "string",
+      "description": "Normalized open-access state with uncertainty preserved."
+    },
+    "pdf_url": {
+      "type": "string",
+      "description": "Lawful candidate PDF URL, empty when unavailable."
+    },
+    "fulltext_status": {
+      "type": "string",
+      "description": "Full-text acquisition and validation state."
+    },
+    "fulltext_path": {
+      "type": "string",
+      "description": "Run-relative path to a validated local full text, never a credential-bearing URL."
+    },
+    "human_check": {
+      "type": "string",
+      "description": "Semicolon-separated unresolved checks requiring a researcher."
+    },
+    "source_errors": {
+      "type": "string",
+      "description": "Semicolon-separated partial source failures; failures are not equivalent to zero results."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "decision": {
+            "enum": ["exclude", "human-review"]
+          }
+        },
+        "required": ["decision"]
+      },
+      "then": {
+        "properties": {
+          "decision_reason": {
+            "minLength": 1
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "publication_status": {
+            "const": "retracted"
+          }
+        },
+        "required": ["publication_status"]
+      },
+      "then": {
+        "properties": {
+          "decision": {
+            "const": "exclude"
+          }
+        }
+      }
+    }
+  ],
+  "x-csv-list-separator": "; ",
+  "x-csv-field-order": [
+    "schema_version",
+    "record_id",
+    "title",
+    "abstract",
+    "doi",
+    "authors",
+    "first_author",
+    "issn",
+    "journal",
+    "year",
+    "journal_tier",
+    "cas_zone_candidate",
+    "warning_status",
+    "warning_list_match_edition",
+    "document_type",
+    "author_keywords",
+    "concepts",
+    "topic_tags",
+    "matched_topic_groups",
+    "matched_keywords",
+    "topic_relevance",
+    "evidence_level",
+    "relevance_score",
+    "publication_status",
+    "quality_status",
+    "quality_alert",
+    "replacement_doi",
+    "decision",
+    "decision_reason",
+    "reason_code",
+    "source_tier",
+    "source",
+    "source_record_ids",
+    "source_count",
+    "retrieved_at",
+    "ranking_mode",
+    "citation_count",
+    "seed_similarity",
+    "rank_score",
+    "oa_status",
+    "pdf_url",
+    "fulltext_status",
+    "fulltext_path",
+    "human_check",
+    "source_errors"
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.1.0",
-  "description": "Find, screen, acquire, cite, read, compare, and track lithium-battery research papers with traceable journal, source, and evidence policies.",
+  "version": "0.2.0",
+  "description": "Find, screen, acquire, cite, read, compare, and track lithium-battery research papers with versioned ledgers and traceable source, relevance, quality, and evidence policies.",
   "author": {
     "name": "Lithium Battery Research Maintainers"
   },
@@ -12,13 +12,14 @@
     "research papers",
     "citation",
     "paper reading",
-    "literature tracking"
+    "literature tracking",
+    "full-text verification"
   ],
   "skills": "./skills/",
   "interface": {
     "displayName": "Lithium Battery Research",
     "shortDescription": "Traceable lithium-battery literature workflows",
-    "longDescription": "Search and import research papers, apply a curated lithium-battery journal profile, exclude historical warning-list journals and non-research document types, deduplicate records, acquire legitimate open-access PDFs, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
+    "longDescription": "Run quick or systematic paper searches, apply a configured lithium-battery journal profile, exclude warning-list and non-research records, screen topic relevance and publication quality, check seed-paper recall, acquire and verify lawful full texts, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
     "developerName": "Lithium Battery Research Maintainers",
     "category": "Education",
     "capabilities": [
@@ -29,6 +30,7 @@
     "defaultPrompt": [
       "Find recent lithium-battery Research Articles for a focused topic",
       "Screen my literature export against the configured journal pool",
+      "Acquire and verify the lawful full texts from this Finder run",
       "Find evidence-backed citations for this technical claim",
       "Read these battery papers with traceable evidence",
       "Track new papers and produce a weekly delta report"

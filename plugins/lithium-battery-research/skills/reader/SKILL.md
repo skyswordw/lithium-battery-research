@@ -7,6 +7,8 @@ description: Read and compare lithium-battery Research Articles from Finder ledg
 
 Analyze supplied Research Articles with a fixed evidence framework. Treat missing or inaccessible text as a gap, never as permission to infer.
 
+Accept Finder `schema_version=2.0` ledgers and unversioned legacy v0.1 ledgers at the input boundary. Reject unknown versioned ledgers rather than guessing their fields. Use Downloader's validated `papers/` workspace when Finder has only access tasks.
+
 ## Prepare The Workspace
 
 Read [evidence-policy.md](references/evidence-policy.md) before interpreting a paper. Read [output-contract.md](references/output-contract.md) before editing records.

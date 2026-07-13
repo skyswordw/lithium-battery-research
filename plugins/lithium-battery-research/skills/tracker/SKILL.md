@@ -31,15 +31,15 @@ python3 scripts/tracker.py run \
 
 Add repeated `--input <path>` values for CSV, TSV, RIS, BibTeX, or WoS/Scopus exports. To track an already completed Finder run without searching again, use `--current-ledger <finder-output>/02-paper-ledger.csv` by itself.
 
-The persistent state contains no credentials or raw query text. Never add CNKI, browser sessions, cookies, API keys, or institutional login state. Use Finder's separate institutional download queue when access is required.
+The persistent state contains no credentials or raw query text. Never add CNKI, browser sessions, cookies, API keys, or institutional login state. Use Downloader when full-text access is required.
 
 ## Interpret Results
 
 - `01-new-papers.csv` contains records not matched in the prior state.
-- `02-updated-papers.csv` contains prior records whose stable metadata fingerprint changed.
+- `02-updated-papers.csv` contains prior included records whose stable metadata fingerprint changed, including changes that now require human review.
 - Weekly and monthly reports include changes accumulated in the corresponding state window, not only the latest run.
 - DOI is the primary identity. Without a DOI, use normalized title plus first author.
-- A failed source does not remove prior records. Inspect `05-source-status.json` before treating a quiet report as evidence that no papers appeared.
+- A failed source does not remove prior records. Tracker reads Finder's v2 source-status artifact; inspect `05-source-status.json` before treating a quiet report as evidence that no papers appeared.
 - Ranking labels remain configured 2025 CAS major-zone candidates, not official institutional verification.
 
 Validate both state and run outputs before handing them off:

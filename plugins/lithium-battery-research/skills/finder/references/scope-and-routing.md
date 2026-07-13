@@ -2,33 +2,45 @@
 
 ## Topic Routes
 
-Use one or two routes per search:
+Use one or two primary routes per search:
 
-1. materials and chemistry: cathodes, anodes, electrolytes, separators, interfaces, solid-state batteries;
+1. materials and chemistry: electrodes, electrolytes, separators, interfaces, solid-state batteries;
 2. electrochemical characterization: EIS, GITT, HPPC, degradation diagnostics, operando methods;
-3. modeling and parameter identification: equivalent-circuit, electrochemical, electro-thermal, reduced-order models;
-4. battery management: SOC, SOH, SOP, balancing, fast charging, estimation, control;
+3. modeling and identification: equivalent-circuit, electrochemical, electro-thermal, reduced-order models;
+4. battery management: SOC, SOH, SOP, balancing, charging, estimation, control;
 5. thermal management: cooling, heating, propagation, pack thermal design;
 6. low-temperature operation: charging, lithium plating, power capability, preheating;
 7. safety: internal short circuit, thermal runaway, detection, propagation, mitigation;
 8. aging and lifetime: mechanisms, accelerated tests, prediction, uncertainty, second life.
 
-## Journal Pool Modes
+Translate the question into auditable concept groups. Finder adds lithium-battery, cold-condition, and thermal-process synonyms only when the query activates those concepts. Record every group in the search manifest.
 
-- Default: search `strict` and `supplement`, rank `strict` first, and preserve the tier in output.
+## Search Modes
+
+- `quick`: one initial result page by default; suitable for orientation and boundary refinement.
+- `systematic`: multiple queries and pages with explicit `--confirm-scope`; suitable for reproducible retrieval.
+- Imports plus a query screen imported records without network discovery unless `--search-with-import` is set.
+
+## Journal Pool
+
+- Default: strict and supplement tiers.
 - `--strict-only`: exclude supplement records with an explicit reason.
-- Match by normalized journal title and ISSN/EISSN. Ambiguous matches enter `maybe`.
-- Candidate labels are configured screening metadata, not an assertion of current official ranking.
+- Match normalized journal title and ISSN/EISSN.
+- Candidate labels are configured screening metadata, not current official ranking claims.
 
-## Source Routing
+## Source Tiers
 
-1. User-authorized WoS/Scopus exports when supplied.
-2. OpenAlex for public discovery and OA locations.
-3. Crossref for DOI and bibliographic metadata checks.
-4. Publisher pages or institutional access only for user-authorized retrieval.
+- T1: OpenAlex discovery plus Crossref DOI and metadata checks.
+- T2: optional Semantic Scholar and publisher metadata.
+- T3: user-supplied WoS, Scopus, CSV, RIS, or BibTeX exports.
+- Manual: institution-authorized or anti-automation access that requires user control.
 
-Do not query CNKI in this plugin. Do not use scraped sources as the sole evidence for metadata or access status.
+Preflight T1, use finite retries for 429/timeouts/5xx, checkpoint completed pages, and preserve partial results. Record availability, hits, unique additions, failure reason, and fallback use per source.
+
+## Recall And Stopping
+
+Use seed papers to detect query, year, pool, source-coverage, or type-screening misses. Expand with citation links when required. A declining count of unique additions can suggest saturation, but never proves complete recall.
 
 ## Evidence Boundary
 
-Title and abstract can support topic screening only. Finder may report metadata conflicts and access status, but it must not infer detailed methods, numeric results, mechanisms, or limitations from metadata.
+Title, abstract, author keywords, and controlled concepts support topic screening only. Finder must not infer detailed methods, numeric results, mechanisms, or limitations from metadata. Do not query CNKI or use scraped sources as sole metadata evidence.

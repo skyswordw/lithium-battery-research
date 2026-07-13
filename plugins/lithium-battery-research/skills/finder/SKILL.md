@@ -1,34 +1,39 @@
 ---
 name: finder
-description: Find, import, screen, deduplicate, and lawfully acquire lithium-battery Research Articles. Use for focused literature searches, OpenAlex discovery, Crossref metadata checks, CSV/RIS/BibTeX or WoS/Scopus exports, configured journal-pool filtering, historical CAS warning-list exclusion, Research Article screening, open-access PDF retrieval, and institutional download queues. Do not use for full-paper interpretation or manuscript writing.
+description: Find, import, screen, deduplicate, rank, and lawfully acquire lithium-battery Research Articles with a versioned paper ledger. Use for quick or systematic OpenAlex/Crossref searches, optional Semantic Scholar fallback, CSV/RIS/BibTeX or WoS/Scopus exports, seed-paper recall checks, topic relevance screening, configured journal-pool and warning-list filtering, source-failure-aware retrieval, and OA download queues. Do not use for full-paper interpretation or manuscript writing.
 ---
 
 # Finder
 
-Build a traceable paper ledger and lawful full-text acquisition queue. Keep detailed full-paper analysis outside this skill.
+Build a reproducible paper ledger. Keep detailed full-paper analysis outside this Skill.
 
-## Load The Policies
+## Confirm The Search
 
-Read [scope-and-routing.md](references/scope-and-routing.md) before searching. Use the plugin's neutral shared profiles:
+Read [scope-and-routing.md](references/scope-and-routing.md). Before a systematic search, confirm:
 
-- `../../shared/journal-pool.csv`
-- `../../shared/warning-journals.csv`
+- the research question and topic boundaries;
+- included and excluded study types;
+- year range and strict-only versus both journal tiers;
+- known seed papers and desired ordering;
+- quick orientation or systematic retrieval.
 
-Treat the bundled ranking labels as configured 2025 major-zone candidates, not official institutional verification.
+Use `quick` for an initial map. Use `systematic` only after the user confirms the boundary. Treat the bundled 2025 major-zone labels as configured candidates, not official institutional verification.
 
 ## Choose The Input Path
 
-- For a research question, search OpenAlex and use Crossref to check DOI metadata.
-- For supplied records, import CSV, TSV, RIS, BibTeX, or WoS/Scopus tabular exports.
-- For a combined request, merge discovery results and imports before deduplication.
+- Search public metadata with repeated `--query` values.
+- Import CSV, TSV, RIS, BibTeX, or WoS/Scopus tabular exports with repeated `--input` values.
+- When imports and queries are supplied together, the query screens topic relevance. Add `--search-with-import` only when public discovery should also run.
+- Add one to three `--seed-doi` values or a `--seed-file` to test recall.
 - Do not use CNKI, scrape Google Scholar, store login state, or bypass access controls.
 
 ## Run Finder
 
-Use the deterministic CLI. Resolve paths from this skill directory.
+Resolve paths from this Skill directory.
 
 ```bash
 python3 scripts/finder.py run \
+  --mode quick \
   --query "low-temperature lithium-ion battery heating" \
   --output-dir <output-dir> \
   --journal-profile ../../shared/journal-pool.csv \
@@ -37,45 +42,63 @@ python3 scripts/finder.py run \
   --to-year 2026
 ```
 
-Add repeated `--input <path>` values for supplied exports. Add `--strict-only` only when the user excludes the supplement pool. Use `--skip-download` when the user wants metadata screening without OA acquisition.
+For a confirmed systematic search:
 
-The CLI must apply this order:
+```bash
+python3 scripts/finder.py run \
+  --mode systematic \
+  --confirm-scope \
+  --query "low-temperature lithium-ion battery heating" \
+  --query "cold-start battery pack preheating" \
+  --seed-doi <known-doi> \
+  --expand-citations \
+  --citation-rounds 2 \
+  --ranking composite \
+  --output-dir <output-dir> \
+  --journal-profile ../../shared/journal-pool.csv \
+  --warning-profile ../../shared/warning-journals.csv
+```
 
-1. normalize identifiers and metadata;
-2. merge and deduplicate by DOI, then normalized title plus first author;
-3. exclude historical warning-list journals;
-4. apply journal pool, date, and document-type rules;
-5. record unclear cases as `maybe` for human review;
-6. download only legitimate OA PDFs and queue institutional items.
+Use `--mailto <contact-email>` for OpenAlex/Crossref polite-pool requests. Use `--semantic-scholar` only when T2 expansion is useful. Completed pages are checkpointed under the output directory and reused after interruption.
+
+Use `--review-html` to generate the review page for a quick run. Systematic runs and runs with more than 30 records generate it by default. The page filters by year, journal, topic, relevance, and decision and exports selected CSV, RIS, or BibTeX records locally in the browser.
+
+## Apply The Gates
+
+Apply this order:
+
+1. preflight public sources and retain partial-source failures;
+2. normalize and merge metadata;
+3. deduplicate by DOI, then fuzzy title and first-author similarity;
+4. exclude historical warning-list matches and out-of-pool records;
+5. apply year, Research Article, retraction/correction, and topic-relevance rules;
+6. check seed recall and explain misses;
+7. rank by relevance, latest, citations, composite, or seed similarity;
+8. download only lawful OA PDFs and queue all other access paths.
+
+Citation count affects ordering only. It is never evidence that a paper supports a scientific claim.
 
 ## Produce The Contract
 
-Read [output-contract.md](references/output-contract.md). A complete run produces:
+Read [output-contract.md](references/output-contract.md). The public ledger uses `schema_version=2.0` and only these decisions:
 
 ```text
-00-intake.md
-01-search-plan.md
-02-paper-ledger.csv
-03-download-queue.csv
-04-human-check.md
-05-tryout-feedback.md
-papers/
+include / exclude / human-review
 ```
 
-Validate before returning:
+Validate every run:
 
 ```bash
 python3 scripts/finder.py validate --output-dir <output-dir>
 ```
 
-Copy [tryout-feedback-template.md](assets/tryout-feedback-template.md) when the CLI has not already populated the feedback file.
-
 ## Quality Gates
 
-- Every record has a source and a screening decision with a reason when not included.
-- Review, Perspective, Editorial, Conference Paper, retracted work, and unclear types are never silently included.
-- Warning-list matches are excluded before ranking or topic relevance.
-- API failures remain visible without discarding valid records from other sources.
-- Downloaded files have a PDF signature, plausible size, and source metadata linkage.
-- Paywalled or institution-only records remain in the download queue.
-- No paper is analyzed beyond metadata or title/abstract evidence.
+- Use title, abstract, author keywords, and concepts as topic evidence.
+- Exclude low-relevance records; route unclear evidence to human review.
+- Exclude retracted work. Retain corrections and expressions of concern only with an alert.
+- Never equate Crossref `journal-article` with a confirmed Research Article.
+- Preserve DOI, title, or journal conflicts for human review.
+- Distinguish source failure from zero results.
+- Validate PDF signature, size, and DOI/title identity before marking a full text acquired.
+- Route institution-only and anti-automation pages to the `downloader` Skill or a human task.

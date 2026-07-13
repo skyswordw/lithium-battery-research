@@ -5,6 +5,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 
 
@@ -60,7 +61,7 @@ class FinderTests(unittest.TestCase):
 
         self.assertEqual(len(records), 4)
         heating = next(r for r in records if r["doi"] == "10.1234/example.1")
-        self.assertEqual(heating["screening_decision"], "included")
+        self.assertEqual(heating["screening_decision"], "include")
         self.assertEqual(heating["pool_tier"], "strict")
         self.assertIn("import:tabular", heating["metadata_source"])
         self.assertIn("import:ris", heating["metadata_source"])
@@ -96,7 +97,7 @@ class FinderTests(unittest.TestCase):
 
         records, errors = finder.search_records("battery heating", 10, self.pool, http_get=fake_get)
         self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]["screening_decision"], "included")
+        self.assertEqual(records[0]["screening_decision"], "include")
         self.assertIn("Crossref check failed", records[0]["source_errors"])
         self.assertEqual(errors[0]["source"], "Crossref")
 
@@ -111,6 +112,29 @@ class FinderTests(unittest.TestCase):
         finder.merge_crossref(record, {"title": ["Different title"], "container-title": ["Different journal"]})
         self.assertIn("Crossref title differs", record["human_check"])
         self.assertIn("Crossref journal differs", record["human_check"])
+
+    def test_openalex_record_decodes_abstract_keywords_and_concepts(self):
+        record = finder.openalex_record({
+            "id": "W2",
+            "title": "Battery heating",
+            "abstract_inverted_index": {"Battery": [0], "heating": [1], "experiment": [2]},
+            "keywords": [{"display_name": "Low temperature"}],
+            "concepts": [{"display_name": "Lithium-ion battery"}],
+            "primary_location": {"source": {"display_name": "Journal of Battery Research"}},
+        })
+        self.assertEqual("Battery heating experiment", record["abstract"])
+        self.assertEqual("Low temperature", record["author_keywords"])
+        self.assertEqual("Lithium-ion battery", record["concepts"])
+
+    def test_crossref_correction_status_is_preserved_for_quality_gate(self):
+        record = finder.crossref_record({
+            "DOI": "10.1234/correction",
+            "title": ["Correction: Battery heating experiment"],
+            "container-title": ["Journal of Battery Research"],
+            "type": "journal-article",
+        })
+        self.assertEqual("correction", record["publication_status"])
+        self.assertIn("Correction", record["quality_alert"])
 
     def test_crossref_search_fallback_after_openalex_failure(self):
         response = {"message": {"items": [{
@@ -129,6 +153,64 @@ class FinderTests(unittest.TestCase):
         self.assertEqual(records[0]["doi"], "10.1234/fallback")
         self.assertEqual(records[0]["metadata_source"], "Crossref")
         self.assertEqual(errors[0]["source"], "OpenAlex")
+
+    def test_paginated_search_resumes_completed_pages_after_partial_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            checkpoint_root = Path(directory) / "checkpoints"
+            first_calls = []
+
+            def first_get(url, headers):
+                first_calls.append(url)
+                if "openalex.org" in url:
+                    page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["page"][0])
+                    if page == 2:
+                        raise TimeoutError("page two timeout")
+                    payload = {"results": [{
+                        "id": "W1", "title": "Battery heating page one", "type": "article",
+                        "primary_location": {"source": {"display_name": "Journal of Battery Research", "issn": ["1234-5678"]}},
+                    }]}
+                else:
+                    payload = {"message": {"items": []}}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode()
+
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"], limit=2, per_page=1, max_pages=2,
+                pool=self.pool, strict_only=False, http_get=first_get,
+                checkpoint_root=checkpoint_root, source_report=report,
+                from_year=2023, to_year=2026,
+            )
+            self.assertEqual(1, len(records))
+            self.assertTrue(errors)
+            self.assertTrue(any(item["availability"] == "partial" for item in report.records() if item["source"] == "OpenAlex"))
+            openalex_url = next(url for url in first_calls if "openalex.org" in url)
+            self.assertIn("from_publication_date%3A2023-01-01", openalex_url)
+            self.assertIn("to_publication_date%3A2026-12-31", openalex_url)
+
+            second_calls = []
+
+            def second_get(url, headers):
+                second_calls.append(url)
+                if "openalex.org" in url:
+                    page = int(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["page"][0])
+                    self.assertEqual(2, page, "page one should have resumed from its checkpoint")
+                    payload = {"results": [{
+                        "id": "W2", "title": "Battery heating page two", "type": "article",
+                        "primary_location": {"source": {"display_name": "Journal of Battery Research", "issn": ["1234-5678"]}},
+                    }]}
+                else:
+                    payload = {"message": {"items": []}}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode()
+
+            resumed, errors, _ = finder.search_records_paginated(
+                ["battery heating"], limit=2, per_page=1, max_pages=2,
+                pool=self.pool, strict_only=False, http_get=second_get,
+                checkpoint_root=checkpoint_root, source_report=finder.SourceRunReport(),
+                from_year=2023, to_year=2026,
+            )
+            self.assertEqual(2, len(resumed))
+            self.assertFalse(errors)
+            self.assertEqual(1, sum("openalex.org" in url for url in second_calls))
 
     def test_download_url_rejects_credentials_and_private_hosts(self):
         with self.assertRaises(ValueError):
@@ -199,12 +281,13 @@ class FinderTests(unittest.TestCase):
             self.assertEqual(status, 0)
             expected = {
                 "00-intake.md", "01-search-plan.md", "02-paper-ledger.csv", "03-download-queue.csv",
-                "04-human-check.md", "05-tryout-feedback.md", "papers",
+                "04-human-check.md", "05-tryout-feedback.md", "06-search-manifest.json",
+                "07-source-status.json", "08-recall-report.md", "papers",
             }
             self.assertEqual({p.name for p in output.iterdir()}, expected)
             with (output / "02-paper-ledger.csv").open(newline="") as handle:
                 rows = list(csv.DictReader(handle))
-            self.assertEqual(rows[0]["decision"], "include")
+            self.assertEqual(rows[0]["decision"], "human-review")
 
     def test_skip_download_queue_omits_excluded_records(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -32,6 +32,10 @@ FINGERPRINT_FIELDS = (
     "warning_list_match_edition", "document_type", "topic_tags",
     "screening_decision", "reason_code", "screening_reason", "metadata_source",
     "source_record_ids", "oa_status", "pdf_url", "human_check",
+    "abstract", "author_keywords", "concepts", "matched_topic_groups",
+    "matched_keywords", "topic_relevance", "evidence_level", "relevance_score",
+    "publication_status", "quality_status", "quality_alert", "replacement_doi",
+    "source_tier", "citation_count",
 )
 
 
@@ -147,9 +151,28 @@ def parse_finder_status(completed: subprocess.CompletedProcess[str], snapshot_di
             summary = value
             break
     errors: list[dict[str, str]] = []
+    status_path = snapshot_dir / "07-source-status.json"
+    if status_path.exists():
+        try:
+            status_payload = json.loads(status_path.read_text(encoding="utf-8"))
+            source_entries = status_payload.get("sources", [])
+            for entry in source_entries:
+                availability = sanitize(entry.get("availability"))
+                if availability in {"unavailable", "partial"}:
+                    failures = entry.get("failures") or [availability]
+                    errors.extend(
+                        {
+                            "source": sanitize(entry.get("source")) or "unknown",
+                            "status": availability,
+                            "error": sanitize(failure),
+                        }
+                        for failure in failures
+                    )
+        except (OSError, json.JSONDecodeError, TypeError):
+            errors.append({"source": "Finder source status", "status": "failed", "error": "invalid 07-source-status.json"})
     feedback = snapshot_dir / "05-tryout-feedback.md"
     in_errors = False
-    if feedback.exists():
+    if feedback.exists() and not status_path.exists():
         for line in feedback.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.strip() == "## Source errors":
                 in_errors = True
@@ -179,6 +202,8 @@ def run_finder(args: argparse.Namespace, snapshot_dir: Path) -> tuple[Path, dict
     if args.inputs:
         command.append("--input")
         command.extend(str(path) for path in args.inputs)
+        if args.query:
+            command.append("--search-with-import")
     if args.format != "auto":
         command.extend(("--format", args.format))
     if args.from_year is not None:
@@ -251,7 +276,7 @@ def merge_snapshot(
         is_updated = bool(old_record and present and fingerprint != record_fingerprint(old_record, finder))
         if is_new and is_included(record):
             new_records.append(record)
-        elif is_updated and is_included(record):
+        elif is_updated and (is_included(record) or (old_record is not None and is_included(old_record))):
             updated_records.append(record)
         doi, title_identity = identity_keys(record, finder)
         title_key, _, author_key = title_identity.partition("|")
@@ -263,6 +288,11 @@ def merge_snapshot(
             "title_key": title_key, "author_key": author_key,
             "first_seen": first_seen, "last_seen": last_seen,
             "last_change": last_change, "fingerprint": fingerprint,
+            "was_included": bool(
+                is_included(record)
+                or (old_record is not None and is_included(old_record))
+                or (old_meta or {}).get("was_included")
+            ),
         })
     key = lambda row: (row.get("doi", ""), finder.normalize_key(row.get("title", "")), row.get("record_id", ""))
     return sorted(merged, key=key), sorted(new_records, key=key), sorted(updated_records, key=key), sorted(next_meta, key=lambda row: row["record_id"])
@@ -275,7 +305,7 @@ def report_rows(records: list[dict[str, str]], metas: list[dict[str, Any]], star
         first = dt.date.fromisoformat(meta["first_seen"])
         changed = dt.date.fromisoformat(meta["last_change"])
         record = by_id.get(meta["record_id"])
-        if record is None or not is_included(record):
+        if record is None or not (is_included(record) or meta.get("was_included")):
             continue
         if start <= first <= end:
             new_rows.append(record)
@@ -363,7 +393,14 @@ def update_state(
         "journal_profile_sha256": run_basis["journal_profile_sha256"],
         "warning_profile_sha256": run_basis["warning_profile_sha256"],
         "records": metas,
-        "runs": sorted(runs, key=lambda item: (item.get("as_of", ""), item.get("run_id", ""))),
+        "runs": sorted(
+            runs,
+            key=lambda item: (
+                item.get("as_of", ""),
+                json.dumps(item.get("finder_options", {}), sort_keys=True),
+                item.get("run_id", ""),
+            ),
+        ),
     }
 
 
