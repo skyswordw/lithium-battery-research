@@ -1,0 +1,42 @@
+{
+  "mode": "systematic",
+  "workflow": "systematic-search",
+  "research_question": "Which heating methods improve low-temperature lithium-ion battery operation?",
+  "battery_chemistries": ["lithium-ion"],
+  "system_levels": ["cell", "pack"],
+  "operating_conditions": ["low temperature"],
+  "interventions": ["internal heating", "external heating"],
+  "outcomes": ["heating rate", "energy consumption", "temperature uniformity"],
+  "evidence_types": ["metadata", "experiment"],
+  "study_designs": ["experimental research"],
+  "inclusion_criteria": ["Research Article", "cell or pack experiment"],
+  "exclusion_criteria": ["Review", "Conference Paper", "materials-only study"],
+  "year_range": {"from": 2020, "to": 2025},
+  "journal_pool_mode": "strict-and-supplement",
+  "concept_groups": {
+    "required": [
+      {"name": "battery", "terms": ["lithium-ion battery", "Li-ion battery"]},
+      {"name": "condition", "terms": ["low temperature", "cold start"]}
+    ],
+    "optional": [
+      {"name": "heating", "terms": ["battery heating", "preheating"]}
+    ],
+    "exclude": [
+      {"name": "review", "terms": ["review", "perspective"]}
+    ]
+  },
+  "source_roles": [
+    {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": true},
+    {"source": "Crossref", "tier": "T1", "role": "verification", "required": true}
+  ],
+  "seed_papers": [
+    {"doi": "10.7777/finder.v03.001", "title": "", "first_author": "", "year": ""},
+    {"doi": "10.7777/finder.v03.004", "title": "", "first_author": "", "year": ""},
+    {"doi": "10.7777/finder.v03.011", "title": "", "first_author": "", "year": ""}
+  ],
+  "ranking": "composite",
+  "pagination": {"limit": 500, "per_page": 100, "max_pages": 5},
+  "stopping": {"rule": "configured queries and pages completed", "max_stagnant_rounds": 2},
+  "assumptions": [],
+  "unresolved_questions": []
+}

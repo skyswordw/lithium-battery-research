@@ -1,0 +1,36 @@
+name: finder
+version: 0.3.0
+description: >
+  Declarative workflow router for protocol-first lithium-battery literature
+  discovery, import screening, and recall checks.
+
+always_load:
+  - references/core/protocol-and-gates.md
+  - references/core/tools-and-operations.md
+
+axes:
+  workflow:
+    detect: |
+      Map the request to one or more workflows. Use quick-search for an initial
+      map, systematic-search for reproducible retrieval, import-and-screen for
+      supplied bibliographic exports, and recall-and-gap-check for seed recall
+      or citation expansion. Load every applicable fragment for combined work.
+    values:
+      quick-search: references/workflows/quick-search.md
+      systematic-search: references/workflows/systematic-search.md
+      import-and-screen: references/workflows/import-and-screen.md
+      recall-and-gap-check: references/workflows/recall-and-gap-check.md
+    multi: true
+
+references:
+  on_demand:
+    - condition: topic routes, journal pool behavior, source tiers, or evidence limits
+      path: references/scope-and-routing.md
+    - condition: paper ledger, run artifacts, or downstream compatibility
+      path: references/output-contract.md
+    - condition: normalize, validate, hash, confirm, or compile Search Protocol 1.0
+      path: scripts/protocol.py
+    - condition: machine-readable Search Protocol 1.0 field contract
+      path: ../../shared/search-protocol.schema.json
+    - condition: execute or validate a Finder run
+      path: scripts/finder.py

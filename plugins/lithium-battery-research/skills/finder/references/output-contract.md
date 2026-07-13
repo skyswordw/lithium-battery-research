@@ -2,6 +2,8 @@
 
 ## Fixed Outputs
 
+Every completed v0.3 run contains nine researcher-facing result files, two machine-readable control files, and the paper directory:
+
 ```text
 00-intake.md
 01-search-plan.md
@@ -12,10 +14,12 @@
 06-search-manifest.json
 07-source-status.json
 08-recall-report.md
+search-protocol.json
+run-state.json
 papers/
 ```
 
-Systematic runs may also contain `checkpoints/` and `09-candidate-review.html`.
+Systematic runs may also contain `checkpoints/` and `09-candidate-review.html`. Applying review decisions adds `10-review-decisions.csv`, containing only protocol ID, record ID, decision, and reason.
 
 ## Paper Ledger
 
@@ -31,8 +35,10 @@ Reader and Tracker accept v2. They may read an unversioned v0.1 ledger at an inp
 
 ## Reproducibility
 
-- `06-search-manifest.json`: confirmed boundary, queries, concept groups, dates, pagination, profile hashes, code version, per-round additions, decision counts, and stopping reason.
-- `07-source-status.json`: T1/T2/T3 availability, hits, unique additions, failures, and fallback use. A failed source is not a zero-result source.
+- `search-protocol.json`: canonical scientific boundary, compiled queries, source roles, seeds, input hashes, policy hashes, and confirmation.
+- `run-state.json`: protocol-bound lifecycle, completion state, limitations, review reasons, errors, and deterministic transition history.
+- `06-search-manifest.json`: protocol hash, queries, concept groups, dates, pagination, limit, ranking, seed list, input hashes, request fingerprints, profile hashes, code version, per-round additions, decision counts, completion, and stopping reason.
+- `07-source-status.json`: source role/status, availability, hits, unique additions, structured failures, and fallback use. A failed source is not a zero-result source.
 - `08-recall-report.md`: whether supplied seed papers were retrieved, excluded, or missed and which boundary should be checked.
 
 ## Access And Review
@@ -40,5 +46,7 @@ Reader and Tracker accept v2. They may read an unversioned v0.1 ledger at an inp
 - `03-download-queue.csv`: OA retry or user-authorized institutional/manual retrieval tasks.
 - `04-human-check.md`: document-type uncertainty, DOI/title/journal conflicts, quality alerts, and download identity checks.
 - `05-tryout-feedback.md`: three next actions plus missed-paper and false-positive feedback.
+- `09-candidate-review.html`: optional offline review page that exports anonymous decision edits.
+- `10-review-decisions.csv`: optional applied-decision audit without reviewer identity.
 
 Never put credentials, cookies, institutional sessions, or credential-bearing URLs in any output.

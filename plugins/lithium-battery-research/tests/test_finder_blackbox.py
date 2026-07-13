@@ -32,6 +32,8 @@ EXPECTED_OUTPUTS = {
     "06-search-manifest.json",
     "07-source-status.json",
     "08-recall-report.md",
+    "search-protocol.json",
+    "run-state.json",
     "papers",
 }
 

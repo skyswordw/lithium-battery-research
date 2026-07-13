@@ -1,14 +1,14 @@
 scenario,fixture_key,expected_result,evidence
-cross-source DOI duplicate,doi-duplicate,one ledger row with merged sources,02-paper-ledger.csv
+cross-source DOI duplicate,doi-duplicate,include as one ledger row with merged sources,02-paper-ledger.csv
 DOI-less duplicate,doiless-duplicate,one ledger row matched by normalized title and first author,02-paper-ledger.csv
-Review exclusion,review-record,excluded with explicit review reason,02-paper-ledger.csv
-warning-list exclusion,warning-record,excluded with warning-list reason,02-paper-ledger.csv
-out-of-pool exclusion,out-of-pool-record,excluded with journal-pool reason,02-paper-ledger.csv
-out-of-date exclusion,out-of-date-record,excluded with date-range reason,02-paper-ledger.csv
-unknown document type,unknown-type-record,human review required,04-human-check.md
-DOI/link mismatch,doi-link-mismatch,human review required,04-human-check.md
-valid OA PDF,oa-valid,validated PDF saved under papers,02-paper-ledger.csv
+Review exclusion,review-record,exclude with explicit review reason,02-paper-ledger.csv
+warning-list exclusion,warning-record,exclude with warning-list reason,02-paper-ledger.csv
+out-of-pool exclusion,out-of-pool-record,exclude with journal-pool reason,02-paper-ledger.csv
+out-of-date exclusion,out-of-date-record,exclude with date-range reason,02-paper-ledger.csv
+unknown document type,unknown-type-record,human-review with explicit reason,04-human-check.md
+DOI/link mismatch,doi-link-mismatch,human-review with explicit reason,04-human-check.md
+valid OA PDF,oa-valid,include with validated PDF saved under papers,02-paper-ledger.csv
 invalid OA response,oa-invalid,not saved as PDF and queued for review,03-download-queue.csv
 partial API failure,api-partial,successful source retained and failed source reported,05-tryout-feedback.md
-output contract,all,all six named files and papers directory exist,output directory
+output contract,all,"all nine result files, two control files, and papers directory exist",output directory
 privacy scan,plugin,no sensitive operational or personal data patterns,plugin tree

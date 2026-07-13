@@ -19,6 +19,7 @@ except ImportError:
 
 
 DEFAULT_OUTPUT_NAME = "09-candidate-review.html"
+REVIEW_DECISION_FIELDS = ("record_id", "decision", "reason")
 
 
 @dataclass(frozen=True)
@@ -166,11 +167,12 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     .toolbar { padding: 18px 0; border-bottom: 1px solid var(--line); background: var(--paper); }
     .filters { display: grid; grid-template-columns: repeat(5, minmax(130px, 1fr)); gap: 10px; }
     label { display: grid; gap: 5px; color: var(--muted); font-size: .78rem; font-weight: 700; }
-    select, button {
+    select, button, input[type="text"] {
       min-height: 38px; border: 1px solid #bfc8c3; border-radius: 5px; background: var(--paper);
       color: var(--ink); font: inherit;
     }
     select { width: 100%; padding: 6px 30px 6px 9px; }
+    input[type="text"] { width: 100%; padding: 6px 9px; }
     button { padding: 7px 11px; cursor: pointer; }
     button:hover { border-color: var(--green); }
     button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid #92c8aa; outline-offset: 1px; }
@@ -189,6 +191,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     .tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: #f8faf9; }
     .abstract { margin: 12px 0 0; line-height: 1.55; white-space: pre-wrap; }
     .reason { margin: 10px 0 0; padding-left: 10px; border-left: 3px solid var(--amber); color: #5d450f; }
+    .adjudication { display: grid; grid-template-columns: minmax(160px, 220px) minmax(240px, 1fr); gap: 10px; margin-top: 12px; }
     .decision { font-weight: 700; }
     .decision.include { color: var(--green); }
     .decision.exclude { color: var(--red); }
@@ -203,6 +206,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
       .filters { grid-template-columns: 1fr; }
       .filters label:last-child { grid-column: auto; }
       .paper { padding: 12px; }
+      .adjudication { grid-template-columns: 1fr; }
     }
   </style>
 </head>
@@ -234,6 +238,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
         <button type="button" class="primary" data-format="csv">Export CSV</button>
         <button type="button" data-format="ris">Export RIS</button>
         <button type="button" data-format="bibtex">Export BibTeX</button>
+        <button type="button" data-format="decisions">Export review decisions</button>
       </div>
     </div>
   </section>
@@ -248,6 +253,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
   const rows = ledger.rows;
   const fields = ledger.fields;
   const selected = new Set();
+  const decisionEdits = new Map();
   let visibleRows = rows.slice();
   const filters = {
     year: document.getElementById('year-filter'),
@@ -330,12 +336,48 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     if (tagList.childNodes.length) content.appendChild(tagList);
     appendText(content, 'p', row.abstract || 'Abstract unavailable.', 'abstract');
     if (row.decision_reason) appendText(content, 'p', row.decision_reason, 'reason');
+
+    if (row.decision === 'human-review') {
+      const adjudication = document.createElement('div');
+      adjudication.className = 'adjudication';
+      const decisionLabel = document.createElement('label');
+      decisionLabel.textContent = 'Review decision';
+      const decision = document.createElement('select');
+      decision.dataset.reviewDecision = row.record_id;
+      ['include', 'exclude', 'human-review'].forEach(value => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        option.selected = value === row.decision;
+        decision.appendChild(option);
+      });
+      decisionLabel.appendChild(decision);
+      const reasonLabel = document.createElement('label');
+      reasonLabel.textContent = 'Decision reason';
+      const reason = document.createElement('input');
+      reason.type = 'text';
+      reason.value = row.decision_reason || '';
+      reason.dataset.reviewReason = row.record_id;
+      reasonLabel.appendChild(reason);
+      const recordEdit = () => {
+        decisionEdits.set(row.record_id, {
+          record_id: row.record_id,
+          decision: decision.value,
+          reason: reason.value.trim()
+        });
+        updateSummary();
+      };
+      decision.addEventListener('change', recordEdit);
+      reason.addEventListener('input', recordEdit);
+      adjudication.append(decisionLabel, reasonLabel);
+      content.appendChild(adjudication);
+    }
     article.appendChild(content);
     return article;
   }
 
   function updateSummary() {
-    summary.textContent = `${visibleRows.length} of ${rows.length} papers shown · ${selected.size} selected`;
+    summary.textContent = `${visibleRows.length} of ${rows.length} papers shown · ${selected.size} selected · ${decisionEdits.size} decisions edited`;
   }
 
   function applyFilters() {
@@ -358,6 +400,14 @@ _PAGE_TEMPLATE = r'''<!doctype html>
   function exportCsv(rows) {
     return [fields.map(csvCell).join(','), ...rows.map(row =>
       fields.map(field => csvCell(row[field])).join(','))].join('\r\n') + '\r\n';
+  }
+
+  function exportDecisions() {
+    const decisionFields = ['record_id', 'decision', 'reason'];
+    const edits = [...decisionEdits.values()].sort((left, right) =>
+      left.record_id.localeCompare(right.record_id));
+    return [decisionFields.map(csvCell).join(','), ...edits.map(row =>
+      decisionFields.map(field => csvCell(row[field])).join(','))].join('\r\n') + '\r\n';
   }
 
   function risText(value) {
@@ -428,6 +478,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     if (button.dataset.format === 'csv') downloadText('paper-review.csv', exportCsv(chosen), 'text/csv');
     if (button.dataset.format === 'ris') downloadText('paper-review.ris', exportRis(chosen), 'application/x-research-info-systems');
     if (button.dataset.format === 'bibtex') downloadText('paper-review.bib', exportBibtex(chosen), 'application/x-bibtex');
+    if (button.dataset.format === 'decisions') downloadText('review-decisions.csv', exportDecisions(), 'text/csv');
   }));
 
   initializeFilters();

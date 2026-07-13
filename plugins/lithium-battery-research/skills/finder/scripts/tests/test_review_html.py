@@ -118,12 +118,17 @@ class ReviewHtmlTests(unittest.TestCase):
             'data-format="csv"',
             'data-format="ris"',
             'data-format="bibtex"',
+            'data-format="decisions"',
         ):
             self.assertIn(control, first)
         self.assertIn("function applyFilters()", first)
         self.assertIn("function exportCsv(rows)", first)
         self.assertIn("function exportRis(rows)", first)
         self.assertIn("function exportBibtex(rows)", first)
+        self.assertIn("function exportDecisions()", first)
+        self.assertIn("decisionEdits", first)
+        self.assertIn("Review decision", first)
+        self.assertIn("if (row.decision === 'human-review')", first)
         self.assertIn("decision_reason", first)
         self.assertIn("abstract", first)
 

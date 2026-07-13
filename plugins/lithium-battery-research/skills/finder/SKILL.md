@@ -1,104 +1,51 @@
 ---
 name: finder
-description: Find, import, screen, deduplicate, rank, and lawfully acquire lithium-battery Research Articles with a versioned paper ledger. Use for quick or systematic OpenAlex/Crossref searches, optional Semantic Scholar fallback, CSV/RIS/BibTeX or WoS/Scopus exports, seed-paper recall checks, topic relevance screening, configured journal-pool and warning-list filtering, source-failure-aware retrieval, and OA download queues. Do not use for full-paper interpretation or manuscript writing.
+description: Find, import, screen, deduplicate, rank, and lawfully acquire lithium-battery Research Articles through a reproducible search protocol and versioned paper ledger. Use for quick literature orientation, confirmed systematic OpenAlex/Crossref searches, CSV/RIS/BibTeX or WoS/Scopus screening, seed-paper recall checks, configured journal-pool filtering, and OA acquisition queues. Do not use for full-paper interpretation or manuscript writing.
 ---
 
-# Finder
+# Finder Router
 
-Build a reproducible paper ledger. Keep detailed full-paper analysis outside this Skill.
+Do not improvise the search procedure from model memory. Route the request, load the declared fragments, create a machine-readable protocol, and then invoke the deterministic scripts.
 
-## Confirm The Search
+## Route Every Request
 
-Read [scope-and-routing.md](references/scope-and-routing.md). Before a systematic search, confirm:
+1. Read [manifest.yaml](manifest.yaml).
+2. Read every file under `always_load` in the manifest.
+3. Detect one or more workflow values and state them in one short line.
+4. Read only the matching workflow fragments.
+5. Follow the loaded workflow and use on-demand references only when required.
 
-- the research question and topic boundaries;
-- included and excluded study types;
-- year range and strict-only versus both journal tiers;
-- known seed papers and desired ordering;
-- quick orientation or systematic retrieval.
+Workflow values:
 
-Use `quick` for an initial map. Use `systematic` only after the user confirms the boundary. Treat the bundled 2025 major-zone labels as configured candidates, not official institutional verification.
+- `quick-search`: map a topic quickly; inferred assumptions are allowed but must be saved.
+- `systematic-search`: run a reproducible search only after explicit protocol confirmation.
+- `import-and-screen`: screen CSV, TSV, RIS, BibTeX, WoS, or Scopus exports.
+- `recall-and-gap-check`: test seed recall and expand queries or citations to explain gaps.
 
-## Choose The Input Path
+Combined requests may use more than one workflow. Resume an interrupted run from its existing output directory and protocol; never silently construct a new protocol for the same run.
 
-- Search public metadata with repeated `--query` values.
-- Import CSV, TSV, RIS, BibTeX, or WoS/Scopus tabular exports with repeated `--input` values.
-- When imports and queries are supplied together, the query screens topic relevance. Add `--search-with-import` only when public discovery should also run.
-- Add one to three `--seed-doi` values or a `--seed-file` to test recall.
-- Do not use CNKI, scrape Google Scholar, store login state, or bypass access controls.
+## Use The Protocol Lifecycle
 
-## Run Finder
-
-Resolve paths from this Skill directory.
+Resolve commands from this Skill directory:
 
 ```bash
-python3 scripts/finder.py run \
-  --mode quick \
-  --query "low-temperature lithium-ion battery heating" \
-  --output-dir <output-dir> \
-  --journal-profile ../../shared/journal-pool.csv \
-  --warning-profile ../../shared/warning-journals.csv \
-  --from-year 2021 \
-  --to-year 2026
+python3 scripts/finder.py plan --intake <intake.json> --output-dir <output-dir>
+python3 scripts/finder.py confirm --output-dir <output-dir>
+python3 scripts/finder.py run --output-dir <output-dir>
+python3 scripts/finder.py resume --output-dir <output-dir>
+python3 scripts/finder.py review --output-dir <output-dir> [--apply <decisions.csv>]
+python3 scripts/finder.py validate --output-dir <output-dir> [--completion]
 ```
 
-For a confirmed systematic search:
+`plan` must normalize intake and compile queries through `scripts/protocol.py`. Quick mode may record an implicit confirmation; systematic mode must stop when unresolved questions remain or explicit confirmation is absent. Never edit `compiled_queries`, `protocol_id`, or confirmation hashes by hand.
 
-```bash
-python3 scripts/finder.py run \
-  --mode systematic \
-  --confirm-scope \
-  --query "low-temperature lithium-ion battery heating" \
-  --query "cold-start battery pack preheating" \
-  --seed-doi <known-doi> \
-  --expand-citations \
-  --citation-rounds 2 \
-  --ranking composite \
-  --output-dir <output-dir> \
-  --journal-profile ../../shared/journal-pool.csv \
-  --warning-profile ../../shared/warning-journals.csv
-```
+Legacy v0.2 `run --mode ... --query ...` remains a compatibility boundary only. Prefer the protocol lifecycle for every new task.
 
-Use `--mailto <contact-email>` for OpenAlex/Crossref polite-pool requests. Use `--semantic-scholar` only when T2 expansion is useful. Completed pages are checkpointed under the output directory and reused after interruption.
+## Keep The Boundary
 
-Use `--review-html` to generate the review page for a quick run. Systematic runs and runs with more than 30 records generate it by default. The page filters by year, journal, topic, relevance, and decision and exports selected CSV, RIS, or BibTeX records locally in the browser.
-
-## Apply The Gates
-
-Apply this order:
-
-1. preflight public sources and retain partial-source failures;
-2. normalize and merge metadata;
-3. deduplicate by DOI, then fuzzy title and first-author similarity;
-4. exclude historical warning-list matches and out-of-pool records;
-5. apply year, Research Article, retraction/correction, and topic-relevance rules;
-6. check seed recall and explain misses;
-7. rank by relevance, latest, citations, composite, or seed similarity;
-8. download only lawful OA PDFs and queue all other access paths.
-
-Citation count affects ordering only. It is never evidence that a paper supports a scientific claim.
-
-## Produce The Contract
-
-Read [output-contract.md](references/output-contract.md). The public ledger uses `schema_version=2.0` and only these decisions:
-
-```text
-include / exclude / human-review
-```
-
-Validate every run:
-
-```bash
-python3 scripts/finder.py validate --output-dir <output-dir>
-```
-
-## Quality Gates
-
-- Use title, abstract, author keywords, and concepts as topic evidence.
-- Exclude low-relevance records; route unclear evidence to human review.
-- Exclude retracted work. Retain corrections and expressions of concern only with an alert.
-- Never equate Crossref `journal-article` with a confirmed Research Article.
-- Preserve DOI, title, or journal conflicts for human review.
-- Distinguish source failure from zero results.
-- Validate PDF signature, size, and DOI/title identity before marking a full text acquired.
-- Route institution-only and anti-automation pages to the `downloader` Skill or a human task.
+- Preserve `schema_version=2.0` and the decisions `include / exclude / human-review`.
+- Treat configured CAS zone labels as candidates, not official institutional verification.
+- Use public metadata and user-supplied exports. Do not query CNKI or scrape access-controlled pages.
+- Download only lawful OA files. Send institution-only or anti-automation access to the Downloader Skill or a human task.
+- Do not store credentials, cookies, institutional sessions, or reviewer identity.
+- Keep detailed methods, evidence, contributions, and limitations for Reader.

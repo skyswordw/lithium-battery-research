@@ -25,7 +25,7 @@ from typing import Any, Callable, Iterable, Mapping
 
 try:
     from . import dedup as dedup_engine
-    from . import finder_schema, quality, relevance
+    from . import finder_schema, protocol as search_protocol, quality, relevance, run_state
     from .preflight import preflight_sources
     from .source_runtime import CheckpointStore, RetryingHttp, SourceRunReport, run_paginated
 except ImportError:  # Support direct execution and importlib-based tests.
@@ -34,8 +34,10 @@ except ImportError:  # Support direct execution and importlib-based tests.
         sys.path.insert(0, script_directory)
     import dedup as dedup_engine
     import finder_schema
+    import protocol as search_protocol
     import quality
     import relevance
+    import run_state
     from preflight import preflight_sources
     from source_runtime import CheckpointStore, RetryingHttp, SourceRunReport, run_paginated
 
@@ -94,6 +96,21 @@ NON_WORD_RE = re.compile(r"[^\w]+", re.UNICODE)
 REVIEW_RE = re.compile(r"\b(review|systematic review|meta-analysis|perspective|editorial)\b", re.I)
 RESEARCH_TYPES = {"article", "journal article", "journal-article", "research article"}
 EXCLUDED_TYPES = {"review", "review article", "perspective", "editorial", "conference paper", "proceedings-article"}
+PROTOCOL_FILENAME = "search-protocol.json"
+REVIEW_DECISIONS_FILENAME = "10-review-decisions.csv"
+REVIEW_DECISION_FIELDS = ["protocol_id", "record_id", "decision", "reason"]
+
+
+def plugin_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def default_journal_profile() -> Path:
+    return plugin_root() / "shared" / "journal-pool.csv"
+
+
+def default_warning_profile() -> Path:
+    return plugin_root() / "shared" / "warning-journals.csv"
 
 
 def utc_now() -> str:
@@ -612,17 +629,19 @@ def search_records_paginated(
     use_semantic_scholar: bool = False,
     from_year: int | None = None,
     to_year: int | None = None,
+    protocol_id: str | None = None,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]], list[dict[str, Any]]]:
     """Search public sources page by page while preserving partial results."""
-    store = CheckpointStore(checkpoint_root)
+    store = CheckpointStore(checkpoint_root, protocol_id=protocol_id)
     records: list[dict[str, str]] = []
     errors: list[dict[str, str]] = []
     rounds: list[dict[str, Any]] = []
     page_count = max(1, min(max_pages, (max(1, limit) + per_page - 1) // per_page))
     openalex_hits = crossref_hits = semantic_hits = 0
-    openalex_failures: list[str] = []
-    crossref_failures: list[str] = []
-    semantic_failures: list[str] = []
+    crossref_fallback_used = False
+    openalex_failures: list[dict[str, Any]] = []
+    crossref_failures: list[dict[str, Any]] = []
+    semantic_failures: list[dict[str, Any]] = []
 
     for query in queries:
         before = len(deduplicate(records))
@@ -655,11 +674,13 @@ def search_records_paginated(
             openalex_query_records.extend(openalex_record(work) for work in works)
         records.extend(openalex_query_records)
         if openalex_run.failure:
-            openalex_failures.append(openalex_run.failure)
-            errors.append({"source": "OpenAlex", "operation": "paginated-search", "query": query, "error": openalex_run.failure})
+            failure = dict(openalex_run.error or {"message": openalex_run.failure})
+            openalex_failures.append(failure)
+            errors.append({"source": "OpenAlex", "operation": "paginated-search", "query": query, "error": failure["message"], **failure})
 
         need_crossref_fallback = not openalex_query_records or bool(openalex_run.failure)
         if need_crossref_fallback:
+            crossref_fallback_used = True
             def fetch_crossref(page: int) -> Mapping[str, Any]:
                 rows = min(per_page, 1000)
                 params = urllib.parse.urlencode({
@@ -688,8 +709,9 @@ def search_records_paginated(
                 crossref_hits += len(items)
                 records.extend(crossref_record(item) for item in items)
             if crossref_run.failure:
-                crossref_failures.append(crossref_run.failure)
-                errors.append({"source": "Crossref", "operation": "search-fallback", "query": query, "error": crossref_run.failure})
+                failure = dict(crossref_run.error or {"message": crossref_run.failure})
+                crossref_failures.append(failure)
+                errors.append({"source": "Crossref", "operation": "search-fallback", "query": query, "error": failure["message"], **failure})
         else:
             for record in openalex_query_records:
                 if not record["doi"]:
@@ -701,7 +723,7 @@ def search_records_paginated(
                     crossref_hits += 1
                 except Exception as exc:
                     message = f"{type(exc).__name__}: {exc}"
-                    crossref_failures.append(message)
+                    crossref_failures.append({"message": message, "stage": "metadata-check"})
                     record["source_errors"] = append_note(record["source_errors"], f"Crossref check failed: {exc}")
                     errors.append({"source": "Crossref", "operation": "metadata-check", "doi": record["doi"], "error": str(exc)})
 
@@ -731,8 +753,9 @@ def search_records_paginated(
                 semantic_hits += len(items)
                 records.extend(semantic_scholar_record(item) for item in items)
             if semantic_run.failure:
-                semantic_failures.append(semantic_run.failure)
-                errors.append({"source": "Semantic Scholar", "operation": "search", "query": query, "error": semantic_run.failure})
+                failure = dict(semantic_run.error or {"message": semantic_run.failure})
+                semantic_failures.append(failure)
+                errors.append({"source": "Semantic Scholar", "operation": "search", "query": query, "error": failure["message"], **failure})
 
         after = len(deduplicate(records))
         rounds.append({
@@ -745,16 +768,27 @@ def search_records_paginated(
 
     unique_records = deduplicate(records)
     if openalex_failures:
-        source_report.record_failure("OpenAlex", "T1", "; ".join(sorted(set(openalex_failures))), hits=openalex_hits, unique_additions=min(openalex_hits, len(unique_records)))
+        for failure in openalex_failures:
+            source_report.record_failure("OpenAlex", "T1", failure, hits=openalex_hits, unique_additions=min(openalex_hits, len(unique_records)))
     else:
         source_report.record_success("OpenAlex", "T1", hits=openalex_hits, unique_additions=min(openalex_hits, len(unique_records)))
     if crossref_failures:
-        source_report.record_failure("Crossref", "T1", "; ".join(sorted(set(crossref_failures))), hits=crossref_hits, unique_additions=0, fallback_used=True)
+        for failure in crossref_failures:
+            source_report.record_failure(
+                "Crossref", "T1", failure, hits=crossref_hits,
+                unique_additions=min(crossref_hits, len(unique_records)) if crossref_fallback_used else 0,
+                fallback_used=crossref_fallback_used,
+            )
     else:
-        source_report.record_success("Crossref", "T1", hits=crossref_hits, unique_additions=0, fallback_used=not bool(openalex_hits))
+        source_report.record_success(
+            "Crossref", "T1", hits=crossref_hits,
+            unique_additions=min(crossref_hits, len(unique_records)) if crossref_fallback_used else 0,
+            fallback_used=crossref_fallback_used,
+        )
     if use_semantic_scholar:
         if semantic_failures:
-            source_report.record_failure("Semantic Scholar", "T2", "; ".join(sorted(set(semantic_failures))), hits=semantic_hits, unique_additions=min(semantic_hits, len(unique_records)))
+            for failure in semantic_failures:
+                source_report.record_failure("Semantic Scholar", "T2", failure, hits=semantic_hits, unique_additions=min(semantic_hits, len(unique_records)))
         else:
             source_report.record_success("Semantic Scholar", "T2", hits=semantic_hits, unique_additions=min(semantic_hits, len(unique_records)))
     for record in unique_records:
@@ -1196,6 +1230,340 @@ def write_run_context(
     (output_dir / "05-tryout-feedback.md").write_text("\n".join(feedback) + "\n", encoding="utf-8")
 
 
+def _protocol_groups(protocol_document: Mapping[str, Any]) -> dict[str, list[str]]:
+    groups: dict[str, list[str]] = {}
+    for role in ("required", "optional", "exclude"):
+        for group in (protocol_document.get("concept_groups") or {}).get(role, []):
+            name = normalize_space(group.get("name"))
+            if not name:
+                continue
+            groups[f"{role}:{name}"] = [
+                normalize_space(term) for term in group.get("terms", []) if normalize_space(term)
+            ]
+    return groups
+
+
+def _topic_text(record: Mapping[str, Any]) -> str:
+    value = " ".join(
+        str(record.get(field) or "")
+        for field in ("title", "abstract", "author_keywords", "concepts")
+    )
+    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+
+
+def _contains_topic_term(text: str, term: str) -> bool:
+    needle = " ".join(unicodedata.normalize("NFKC", term).casefold().split())
+    if not needle:
+        return False
+    if re.search(r"[\u3400-\u9fff]", needle):
+        return needle in text
+    haystack = " " + re.sub(r"[^\w]+", " ", text).strip() + " "
+    normalized_needle = re.sub(r"[^\w]+", " ", needle).strip()
+    return bool(normalized_needle) and f" {normalized_needle} " in haystack
+
+
+def apply_protocol_topic_policy(
+    record: dict[str, str], protocol_document: Mapping[str, Any]
+) -> dict[str, str]:
+    """Apply auditable required/optional/exclude protocol semantics to one record."""
+
+    question = normalize_space(protocol_document.get("research_question"))
+    groups = _protocol_groups(protocol_document)
+    apply_topic_policy(record, [question] if question else protocol_document.get("compiled_queries", []), groups)
+    if record.get("screening_decision") == "exclude":
+        return record
+    text = _topic_text(record)
+    concepts = protocol_document.get("concept_groups") or {}
+    missing = []
+    for group in concepts.get("required", []):
+        terms = [normalize_space(term) for term in group.get("terms", []) if normalize_space(term)]
+        if terms and not any(_contains_topic_term(text, term) for term in terms):
+            missing.append(normalize_space(group.get("name")) or "unnamed")
+    if missing:
+        record.update(
+            screening_decision="exclude",
+            reason_code="required-concept-missing",
+            screening_reason="Missing required topic group(s): " + "; ".join(missing),
+        )
+        return record
+    excluded = []
+    for group in concepts.get("exclude", []):
+        terms = [normalize_space(term) for term in group.get("terms", []) if normalize_space(term)]
+        if any(_contains_topic_term(text, term) for term in terms):
+            excluded.append(normalize_space(group.get("name")) or "unnamed")
+    if excluded:
+        record.update(
+            screening_decision="exclude",
+            reason_code="excluded-concept-match",
+            screening_reason="Matched excluded topic group(s): " + "; ".join(excluded),
+        )
+    return record
+
+
+def _protocol_path(output_dir: Path) -> Path:
+    return output_dir / PROTOCOL_FILENAME
+
+
+def _run_state_path(output_dir: Path) -> Path:
+    return output_dir / run_state.RUN_STATE_FILENAME
+
+
+def _input_document(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read intake JSON: {exc}") from exc
+    if not isinstance(value, dict):
+        raise SystemExit("intake JSON must contain one object")
+    return value
+
+
+def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, Any]) -> None:
+    output_dir.mkdir(parents=True, exist_ok=True)
+    scope_fields = (
+        "battery_chemistries", "materials", "system_levels", "operating_conditions",
+        "interventions", "outcomes", "evidence_types", "study_designs",
+    )
+    intake = [
+        "# Finder intake", "", f"- Mode: {protocol_document['mode']}",
+        f"- Workflow: {protocol_document['workflow']}",
+        f"- Research question: {protocol_document['research_question']}",
+        f"- Protocol: {protocol_document['protocol_id']} ({protocol_document['status']})",
+    ]
+    for field in scope_fields:
+        values = protocol_document.get(field) or []
+        intake.append(f"- {field.replace('_', ' ').title()}: {'; '.join(values) or 'not specified'}")
+    intake.extend(
+        [
+            f"- Assumptions: {'; '.join(protocol_document.get('assumptions') or []) or 'none'}",
+            f"- Unresolved questions: {'; '.join(protocol_document.get('unresolved_questions') or []) or 'none'}",
+        ]
+    )
+    plan = ["# Search plan", "", f"Protocol: `{protocol_document['protocol_id']}`", "", "## Compiled queries", ""]
+    plan.extend(f"- `{query}`" for query in protocol_document.get("compiled_queries", []))
+    if not protocol_document.get("compiled_queries"):
+        plan.append("- No public query; screen imported records only.")
+    plan.extend(["", "## Sources", ""])
+    plan.extend(
+        f"- {source.get('source')} ({source.get('tier')}, {source.get('role')})"
+        for source in protocol_document.get("source_roles", [])
+    )
+    plan.extend(["", "## Gates", "", "- Validate protocol identity and policy/input hashes before execution.", "- Keep source failure distinct from zero results.", "- Apply required and excluded concept groups during metadata screening."])
+    (output_dir / "00-intake.md").write_text("\n".join(intake) + "\n", encoding="utf-8")
+    (output_dir / "01-search-plan.md").write_text("\n".join(plan) + "\n", encoding="utf-8")
+
+
+def create_protocol_plan(args: argparse.Namespace) -> int:
+    intake = _input_document(args.intake)
+    intake.setdefault("journal_profile", str(default_journal_profile()))
+    intake.setdefault("warning_profile", str(default_warning_profile()))
+    protocol_document = search_protocol.normalize_intake(intake, base_dir=args.intake.parent)
+    protocol_path = _protocol_path(args.output_dir)
+    if protocol_path.exists():
+        existing = search_protocol.load_protocol(protocol_path)
+        if existing["protocol_id"] != protocol_document["protocol_id"]:
+            raise SystemExit("output directory already contains a different protocol; use a new directory")
+    search_protocol.save_protocol(protocol_path, protocol_document)
+    initial = "confirmed" if protocol_document["status"] == "confirmed" else "draft"
+    state = run_state.create_run_state(
+        protocol_document["protocol_id"],
+        search_protocol.canonical_protocol_hash(protocol_document),
+        initial_state=initial,
+    )
+    run_state.save_run_state(_run_state_path(args.output_dir), state)
+    _write_protocol_summary(args.output_dir, protocol_document)
+    print(json.dumps({"protocol_id": protocol_document["protocol_id"], "status": protocol_document["status"], "output_dir": str(args.output_dir)}))
+    return 0
+
+
+def confirm_protocol_plan(args: argparse.Namespace) -> int:
+    path = _protocol_path(args.output_dir)
+    protocol_document = search_protocol.load_protocol(path)
+    if protocol_document["status"] != "confirmed":
+        protocol_document = search_protocol.confirm_protocol(protocol_document, kind="explicit")
+        search_protocol.save_protocol(path, protocol_document, require_runnable=True)
+    state_path = _run_state_path(args.output_dir)
+    if state_path.exists():
+        state = run_state.load_run_state(state_path)
+        state = run_state.transition_run_state(state, "confirmed", reason="protocol explicitly confirmed")
+    else:
+        state = run_state.create_run_state(
+            protocol_document["protocol_id"],
+            search_protocol.canonical_protocol_hash(protocol_document),
+            initial_state="confirmed",
+        )
+    run_state.save_run_state(state_path, state)
+    _write_protocol_summary(args.output_dir, protocol_document)
+    print(json.dumps({"protocol_id": protocol_document["protocol_id"], "status": "confirmed"}))
+    return 0
+
+
+def _legacy_protocol(
+    args: argparse.Namespace, queries: list[str], input_paths: list[Path]
+) -> dict[str, Any]:
+    explicit_groups = parse_concept_groups(args.concept_group)
+    groups = [
+        {"name": name, "terms": terms}
+        for name, terms in sorted(explicit_groups.items())
+    ]
+    if not groups and queries:
+        groups = [{"name": f"legacy-query-{index + 1}", "terms": [query]} for index, query in enumerate(queries)]
+    intake = {
+        "mode": args.mode or "quick",
+        "research_question": " | ".join(queries) or "Screen imported lithium-battery records",
+        "concept_groups": {"required": groups, "optional": [], "exclude": []},
+        "input_files": [str(path) for path in input_paths],
+        "inclusion_criteria": list(args.scope_note),
+        "year_range": {"from": args.from_year, "to": args.to_year},
+        "journal_pool_mode": "strict-only" if args.strict_only else "strict-and-supplement",
+        "source_roles": [
+            {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True},
+            {"source": "Crossref", "tier": "T1", "role": "verification", "required": True},
+            *([{"source": "Semantic Scholar", "tier": "T2", "role": "fallback", "required": False}] if args.semantic_scholar else []),
+            *([{"source": "File import", "tier": "T3", "role": "import", "required": False}] if input_paths else []),
+        ],
+        "seed_papers": [{"doi": doi} for doi in args.seed_doi],
+        "ranking": args.ranking,
+        "pagination": {"limit": args.limit or (50 if (args.mode or "quick") == "quick" else 500), "per_page": args.per_page, "max_pages": args.max_pages or (1 if (args.mode or "quick") == "quick" else 5)},
+        "assumptions": ["Generated by the Finder v0.2 CLI compatibility adapter."],
+        "journal_profile": str(args.journal_profile),
+        "warning_profile": str(args.warning_profile),
+    }
+    protocol_document = search_protocol.normalize_intake(intake, base_dir=Path.cwd())
+    if intake["mode"] == "systematic":
+        protocol_document = search_protocol.confirm_protocol(protocol_document, kind="explicit")
+    return protocol_document
+
+
+def verify_protocol_dependencies(
+    protocol_document: Mapping[str, Any], output_dir: Path, journal_profile: Path, warning_profile: Path
+) -> None:
+    policies = protocol_document.get("policy_versions") or {}
+    for key, path in (("journal_pool_sha256", journal_profile), ("warning_profile_sha256", warning_profile)):
+        expected = normalize_space(policies.get(key))
+        if expected and (not path.is_file() or file_sha256(path) != expected):
+            raise SystemExit(f"protocol dependency changed: {path.name}; create and confirm a new protocol")
+    try:
+        search_protocol.resolve_input_files(protocol_document, verify=True)
+    except search_protocol.ProtocolError as exc:
+        raise SystemExit(f"protocol input changed or is unavailable: {exc}; create a new protocol") from exc
+
+
+def _seed_misses(records: list[dict[str, str]], seed_records: list[dict[str, str]]) -> list[str]:
+    by_doi = {normalize_doi(record.get("doi")): record for record in records if normalize_doi(record.get("doi"))}
+    misses = []
+    for seed in seed_records:
+        doi = normalize_doi(seed.get("doi"))
+        match = by_doi.get(doi) if doi else next(
+            (record for record in records if dedup_engine.token_jaccard(record.get("title"), seed.get("title")) >= 0.82), None
+        )
+        if match is None:
+            misses.append(doi or normalize_space(seed.get("title")) or "unidentified seed")
+    return misses
+
+
+def _source_entries_for_protocol(
+    source_report: SourceRunReport, protocol_document: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """Attach protocol roles and materialize configured sources that did not run."""
+
+    entries = [dict(entry) for entry in source_report.records()]
+    for role in protocol_document.get("source_roles", []):
+        source = normalize_space(role.get("source"))
+        tier = normalize_space(role.get("tier")) or "manual"
+        role_name = normalize_space(role.get("role"))
+        matches = [entry for entry in entries if entry["source"].casefold() == source.casefold()]
+        if not matches and role_name == "import":
+            matches = [
+                entry for entry in entries
+                if entry.get("tier") == "T3" and entry.get("status") not in {"not-configured", "skipped"}
+            ]
+        if matches:
+            for entry in matches:
+                entry["required"] = bool(role.get("required"))
+                entry["role"] = role_name
+            continue
+        entries.append(
+            {
+                "source": source or "unnamed source",
+                "tier": tier,
+                "role": role_name,
+                "required": bool(role.get("required")),
+                "status": "not-configured",
+                "availability": "not-checked",
+                "hits": 0,
+                "unique_additions": 0,
+                "failures": [],
+                "errors": [],
+                "fallback_used": False,
+            }
+        )
+    tier_order = {"T1": 0, "T2": 1, "T3": 2, "manual": 3}
+    return sorted(entries, key=lambda entry: (tier_order.get(entry.get("tier"), 9), entry["source"].casefold()))
+
+
+def _hard_policy_violation(row: Mapping[str, str], decision: str) -> str:
+    if decision != "include":
+        return ""
+    if row.get("warning_status") == "listed":
+        return "warning-listed records cannot be included"
+    if row.get("publication_status") == "retracted":
+        return "retracted records cannot be included"
+    if row.get("journal_tier") == "outside-pool":
+        return "out-of-pool records cannot be included"
+    document_type = normalize_space(row.get("document_type")).casefold()
+    if any(token in document_type for token in ("review", "perspective", "editorial", "conference")):
+        return "non-Research Article records cannot be included"
+    return ""
+
+
+def apply_review_decisions(output_dir: Path, decisions_path: Path) -> dict[str, Any]:
+    ledger_path = output_dir / "02-paper-ledger.csv"
+    with ledger_path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        fields = list(reader.fieldnames or [])
+        rows = list(reader)
+    if fields != OUTPUT_LEDGER_FIELDS:
+        raise SystemExit("paper ledger does not match schema v2")
+    with decisions_path.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not {"record_id", "decision", "reason"}.issubset(reader.fieldnames or []):
+            raise SystemExit("review decisions require record_id, decision, and reason columns")
+        decisions = list(reader)
+    by_id = {row["record_id"]: row for row in rows}
+    protocol_document = search_protocol.load_protocol(_protocol_path(output_dir), require_runnable=True)
+    applied = []
+    seen = set()
+    for item in decisions:
+        record_id = normalize_space(item.get("record_id"))
+        if not record_id or record_id in seen or record_id not in by_id:
+            raise SystemExit(f"review decision has an unknown or duplicate record_id: {record_id or '<empty>'}")
+        seen.add(record_id)
+        try:
+            decision = finder_schema.canonical_decision(item.get("decision"))
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
+        reason = normalize_space(item.get("reason"))
+        if decision in {"exclude", "human-review"} and not reason:
+            raise SystemExit(f"review reason is required for {decision}: {record_id}")
+        row = by_id[record_id]
+        if row["decision"] != "human-review":
+            raise SystemExit(f"only human-review records may be adjudicated: {record_id}")
+        violation = _hard_policy_violation(row, decision)
+        if violation:
+            raise SystemExit(f"hard policy violation for {record_id}: {violation}")
+        row["decision"] = decision
+        row["decision_reason"] = reason
+        row["reason_code"] = "human-adjudication"
+        applied.append({"protocol_id": protocol_document["protocol_id"], "record_id": record_id, "decision": decision, "reason": reason})
+    write_csv(ledger_path, OUTPUT_LEDGER_FIELDS, rows)
+    write_csv(output_dir / REVIEW_DECISIONS_FILENAME, REVIEW_DECISION_FIELDS, applied)
+    review_rows = [row for row in rows if row["decision"] == "human-review"]
+    checks = [f"- `{row['record_id']}` {row['title']}: {row['decision_reason'] or row['human_check']}" for row in review_rows]
+    (output_dir / "04-human-check.md").write_text("# Human checks\n\n" + ("\n".join(checks) if checks else "None.\n"), encoding="utf-8")
+    return {"applied": len(applied), "remaining_human_review": len(review_rows)}
+
+
 def file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -1210,7 +1578,7 @@ def merge_source_reports(target: SourceRunReport, incoming: SourceRunReport) -> 
         if availability == "not-checked":
             continue
         if availability in {"unavailable", "partial"}:
-            failures = entry["failures"] or [availability]
+            failures = entry.get("errors") or entry["failures"] or [availability]
             for failure in failures:
                 target.record_failure(
                     entry["source"], entry["tier"], failure,
@@ -1247,6 +1615,12 @@ def write_reproducibility_artifacts(
     seed_records: list[dict[str, str]],
     errors: list[dict[str, str]],
     citation_summary: Mapping[str, Any] | None = None,
+    protocol_document: Mapping[str, Any] | None = None,
+    input_paths: Iterable[Path] = (),
+    limit: int | None = None,
+    ranking: str = "composite",
+    completion: Mapping[str, Any] | None = None,
+    source_entries: list[dict[str, Any]] | None = None,
 ) -> None:
     decision_counts = {decision: 0 for decision in finder_schema.DECISIONS}
     for record in records:
@@ -1256,8 +1630,31 @@ def write_reproducibility_artifacts(
         stop_reason += "; partial source failures are recorded"
     if citation_summary and (citation_summary.get("saturation") or {}).get("hint_reached"):
         stop_reason += "; citation-expansion low-yield stopping hint reached"
+    protocol_document = dict(protocol_document or {})
+    protocol_id = normalize_space(protocol_document.get("protocol_id"))
+    request_fingerprints = []
+    for item in rounds:
+        query = normalize_space(item.get("query"))
+        if not query:
+            continue
+        request = {
+            "protocol_id": protocol_id,
+            "query": query,
+            "publication_years": {"from": from_year, "to": to_year},
+            "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
+        }
+        request_fingerprints.append(
+            hashlib.sha256(
+                json.dumps(request, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest()
+        )
     manifest = {
         "schema_version": finder_schema.SCHEMA_VERSION,
+        "protocol_version": protocol_document.get("protocol_version", "legacy"),
+        "protocol_id": protocol_id,
+        "protocol_hash": (
+            search_protocol.canonical_protocol_hash(protocol_document) if protocol_document else ""
+        ),
         "mode": mode,
         "queries": queries,
         "confirmed_scope": scope_confirmed,
@@ -1268,12 +1665,21 @@ def write_reproducibility_artifacts(
         "journal_pool_mode": "strict-only" if strict_only else "strict-and-supplement",
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.2",
-        "pagination": {"per_page": per_page, "max_pages": max_pages},
+        "code_version": "finder-v0.3",
+        "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
+        "ranking": ranking,
+        "seed_papers": list(protocol_document.get("seed_papers", [])),
+        "inputs": [
+            {"name": path.name, "sha256": file_sha256(path)}
+            for path in sorted(input_paths, key=lambda value: value.name.casefold())
+            if path.is_file()
+        ],
+        "request_fingerprints": sorted(set(request_fingerprints)),
         "rounds": rounds,
         "decision_counts": decision_counts,
         "stop_reason": stop_reason,
         "citation_expansion": dict(citation_summary or {}),
+        "completion": dict(completion or {}),
     }
     (output_dir / "06-search-manifest.json").write_text(
         json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
@@ -1281,7 +1687,7 @@ def write_reproducibility_artifacts(
     )
     source_status = {
         "schema_version": finder_schema.SCHEMA_VERSION,
-        "sources": source_report.records(),
+        "sources": source_entries if source_entries is not None else source_report.records(),
         "errors": errors,
     }
     (output_dir / "07-source-status.json").write_text(
@@ -1348,19 +1754,58 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
         "04-human-check.md", "05-tryout-feedback.md", "06-search-manifest.json",
         "07-source-status.json", "08-recall-report.md", "papers",
     }
-    optional = {"checkpoints", "09-candidate-review.html"}
+    protocol_path = _protocol_path(output_dir)
+    state_path = _run_state_path(output_dir)
+    v03 = protocol_path.exists() or state_path.exists()
+    if v03:
+        expected.update({PROTOCOL_FILENAME, run_state.RUN_STATE_FILENAME})
+    optional = {"checkpoints", "09-candidate-review.html", REVIEW_DECISIONS_FILENAME}
     missing = sorted(name for name in expected if not (output_dir / name).exists())
     extra = sorted(path.name for path in output_dir.iterdir() if path.name not in expected | optional) if output_dir.exists() else []
     ledger_path = output_dir / "02-paper-ledger.csv"
     ledger = validate_ledger(ledger_path) if ledger_path.exists() else {"valid": False, "row_count": 0, "missing_columns": [], "issues": []}
-    return {"valid": not missing and not extra and ledger["valid"], "missing_outputs": missing, "extra_outputs": extra, "ledger": ledger}
+    protocol_report: dict[str, Any] = {"present": protocol_path.exists(), "valid": not v03}
+    state_report: dict[str, Any] = {"present": state_path.exists(), "valid": not v03, "state": "legacy-run" if not v03 else ""}
+    protocol_document: dict[str, Any] | None = None
+    if protocol_path.exists():
+        try:
+            protocol_document = search_protocol.load_protocol(protocol_path, require_runnable=True)
+            protocol_report = {"present": True, "valid": True, "protocol_id": protocol_document["protocol_id"]}
+        except (OSError, json.JSONDecodeError, search_protocol.ProtocolError) as exc:
+            protocol_report = {"present": True, "valid": False, "error": str(exc)}
+    if state_path.exists():
+        try:
+            state = run_state.load_run_state(state_path)
+            report = run_state.validate_run_state(
+                state,
+                expected_protocol_id=protocol_document.get("protocol_id") if protocol_document else None,
+                expected_protocol_hash=search_protocol.canonical_protocol_hash(protocol_document) if protocol_document else None,
+            )
+            state_report = {"present": True, **report, "state": state.get("state", "")}
+        except (OSError, json.JSONDecodeError, run_state.RunStateError) as exc:
+            state_report = {"present": True, "valid": False, "state": "", "issues": [str(exc)]}
+    valid = not missing and not extra and ledger["valid"] and protocol_report["valid"] and state_report["valid"]
+    return {
+        "valid": valid,
+        "missing_outputs": missing,
+        "extra_outputs": extra,
+        "ledger": ledger,
+        "protocol": protocol_report,
+        "run_state": state_report,
+        "completion": state_report.get("state", "legacy-run"),
+    }
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
+    plan = sub.add_parser("plan", help="Normalize an intake into Search Protocol 1.0")
+    plan.add_argument("--intake", type=Path, required=True)
+    plan.add_argument("--output-dir", type=Path, required=True)
+    confirm = sub.add_parser("confirm", help="Explicitly confirm a systematic Search Protocol")
+    confirm.add_argument("--output-dir", type=Path, required=True)
     run = sub.add_parser("run", help="Run search/import, screening, deduplication, and OA acquisition")
-    run.add_argument("--mode", choices=("quick", "systematic"), default="quick")
+    run.add_argument("--mode", choices=("quick", "systematic"))
     run.add_argument("--query", action="append")
     run.add_argument("--confirm-scope", action="store_true", help="Confirm the research boundary before systematic search")
     run.add_argument("--scope-note", action="append", default=[], help="Record an included or excluded research-boundary decision")
@@ -1369,15 +1814,15 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--search-with-import", action="store_true", help="Also query public APIs when import files are supplied")
     run.add_argument("--format", choices=("auto", "tabular", "csv", "tsv", "ris", "bibtex", "wos", "scopus"), default="auto")
     run.add_argument("--output-dir", type=Path, required=True)
-    run.add_argument("--journal-profile", type=Path, required=True)
-    run.add_argument("--warning-profile", type=Path, required=True)
+    run.add_argument("--journal-profile", type=Path)
+    run.add_argument("--warning-profile", type=Path)
     run.add_argument("--from-year", type=int)
     run.add_argument("--to-year", type=int)
     run.add_argument("--strict-only", action="store_true")
     run.add_argument("--offline-fixture", type=Path)
     run.add_argument("--skip-download", action="store_true")
     run.add_argument("--limit", type=int)
-    run.add_argument("--per-page", type=int, default=100)
+    run.add_argument("--per-page", type=int)
     run.add_argument("--max-pages", type=int)
     run.add_argument("--mailto")
     run.add_argument("--semantic-scholar", action="store_true")
@@ -1385,16 +1830,27 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--seed-file", type=Path, action="append", default=[])
     run.add_argument("--expand-citations", action="store_true")
     run.add_argument("--citation-direction", action="append", choices=("reference", "cited-by", "both"), default=[])
-    run.add_argument("--citation-rounds", type=int, default=1)
-    run.add_argument("--citation-pages", type=int, default=1)
-    run.add_argument("--saturation-low-new", type=int, default=2)
-    run.add_argument("--saturation-rounds", type=int, default=2)
-    run.add_argument("--ranking", choices=tuple(RANKING_MODE_MAP), default="composite")
+    run.add_argument("--citation-rounds", type=int)
+    run.add_argument("--citation-pages", type=int)
+    run.add_argument("--saturation-low-new", type=int)
+    run.add_argument("--saturation-rounds", type=int)
+    run.add_argument("--ranking", choices=tuple(RANKING_MODE_MAP))
     run.add_argument("--review-html", action=argparse.BooleanOptionalAction, default=None)
     run.add_argument("--min-pdf-bytes", type=int, default=1024)
+    resume = sub.add_parser("resume", help="Resume a confirmed protocol from its checkpoints")
+    resume.add_argument("--output-dir", type=Path, required=True)
+    resume.add_argument("--offline-fixture", type=Path)
+    resume.add_argument("--skip-download", action="store_true")
+    resume.add_argument("--mailto")
+    resume.add_argument("--review-html", action=argparse.BooleanOptionalAction, default=None)
+    resume.add_argument("--min-pdf-bytes", type=int, default=1024)
+    review = sub.add_parser("review", help="Generate review HTML or apply review decisions")
+    review.add_argument("--output-dir", type=Path, required=True)
+    review.add_argument("--apply", type=Path)
     validate = sub.add_parser("validate", help="Validate the complete Finder output contract")
     validate.add_argument("--output-dir", type=Path, required=True)
     validate.add_argument("--report", type=Path)
+    validate.add_argument("--completion", action="store_true", help="Also require a completed run state")
     return parser
 
 
@@ -1441,8 +1897,12 @@ def add_domain_concept_defaults(
     return groups
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+def _execute_run(
+    args: argparse.Namespace,
+    protocol_document: Mapping[str, Any],
+    *,
+    legacy_invocation: bool,
+) -> int:
     if args.command == "run":
         input_paths = [path for group in args.input for path in group]
         queries = [normalize_space(query) for query in (args.query or []) if normalize_space(query)]
@@ -1454,7 +1914,11 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit("--from-year cannot be later than --to-year")
         if args.per_page < 1 or args.per_page > 200:
             raise SystemExit("--per-page must be between 1 and 200")
-        concept_groups = add_domain_concept_defaults(queries, parse_concept_groups(args.concept_group))
+        concept_groups = (
+            add_domain_concept_defaults(queries, parse_concept_groups(args.concept_group))
+            if legacy_invocation
+            else _protocol_groups(protocol_document)
+        )
         limit = args.limit if args.limit is not None else (50 if args.mode == "quick" else 500)
         max_pages = args.max_pages if args.max_pages is not None else (1 if args.mode == "quick" else 5)
         if limit < 1 or max_pages < 1:
@@ -1501,11 +1965,23 @@ def main(argv: list[str] | None = None) -> int:
                 use_semantic_scholar=args.semantic_scholar,
                 from_year=args.from_year,
                 to_year=args.to_year,
+                protocol_id=protocol_document["protocol_id"],
             )
             records.extend(found)
             errors.extend(search_errors)
         records = deduplicate(records)
         seed_records = [dict(default_record(), doi=normalize_doi(doi)) for doi in args.seed_doi]
+        if not legacy_invocation:
+            seed_records.extend(
+                dict(
+                    default_record(),
+                    doi=normalize_doi(seed.get("doi")),
+                    title=normalize_space(seed.get("title")),
+                    first_author=normalize_space(seed.get("first_author")),
+                    publication_date=normalize_space(seed.get("year")),
+                )
+                for seed in protocol_document.get("seed_papers", [])
+            )
         for path in args.seed_file:
             try:
                 seed_records.extend(import_path(path))
@@ -1538,7 +2014,10 @@ def main(argv: list[str] | None = None) -> int:
                 per_page=args.per_page,
                 max_pages=args.citation_pages,
                 known_records=records,
-                checkpoint_store=CheckpointStore(args.output_dir / "checkpoints" / "citations"),
+                checkpoint_store=CheckpointStore(
+                    args.output_dir / "checkpoints" / "citations",
+                    protocol_id=protocol_document["protocol_id"],
+                ),
                 low_new_threshold=args.saturation_low_new,
                 consecutive_low_rounds=args.saturation_rounds,
             )
@@ -1564,11 +2043,25 @@ def main(argv: list[str] | None = None) -> int:
             apply_pool_policy(record, pool, args.strict_only)
             apply_year_range(record, args.from_year, args.to_year)
             apply_quality_policy(record)
-            if queries or concept_groups:
+            if not legacy_invocation:
+                apply_protocol_topic_policy(record, protocol_document)
+            elif queries or concept_groups:
                 apply_topic_policy(record, queries, concept_groups)
         records = rank_records(records, args.ranking, seed_records)
+        source_entries = _source_entries_for_protocol(source_report, protocol_document)
+        assessment = run_state.assess_completion(
+            "systematic" if args.mode == "systematic" else "quick",
+            source_entries,
+            record_count=len(records),
+            missing_seeds=_seed_misses(records, seed_records),
+            unresolved_reviews=sum(
+                1 for record in records
+                if public_record(record)["decision"] == "human-review"
+            ),
+        )
         write_outputs(args.output_dir, records, errors)
         write_run_context(args.output_dir, queries, input_paths, args.journal_profile, args.warning_profile, args.from_year, args.to_year, args.strict_only, args.offline_fixture, args.skip_download, errors, args.mode, args.scope_note)
+        _write_protocol_summary(args.output_dir, protocol_document)
         write_reproducibility_artifacts(
             args.output_dir,
             mode=args.mode,
@@ -1589,6 +2082,12 @@ def main(argv: list[str] | None = None) -> int:
             seed_records=seed_records,
             errors=errors,
             citation_summary=citation_summary,
+            protocol_document=protocol_document,
+            input_paths=input_paths,
+            limit=limit,
+            ranking=args.ranking,
+            completion=assessment.as_dict(),
+            source_entries=source_entries,
         )
         queue = []
         if not args.skip_download:
@@ -1603,15 +2102,240 @@ def main(argv: list[str] | None = None) -> int:
         create_review = args.review_html if args.review_html is not None else (args.mode == "systematic" or len(records) > 30)
         if create_review:
             review_html.generate_review_html(args.output_dir / "02-paper-ledger.csv")
-        print(json.dumps({"records": len(records), "queued": len(queue), "source_errors": len(errors), "output_dir": str(args.output_dir)}))
+        state_path = _run_state_path(args.output_dir)
+        state = run_state.load_run_state(state_path)
+        state = run_state.with_run_findings(
+            state,
+            limitations=assessment.limitations,
+            review_reasons=assessment.review_reasons,
+            errors=assessment.errors,
+        )
+        state = run_state.transition_run_state(
+            state,
+            assessment.state,
+            reason="retrieval and screening completed",
+            details={"records": len(records), "source_errors": len(errors)},
+        )
+        run_state.save_run_state(state_path, state)
+        print(json.dumps({"records": len(records), "queued": len(queue), "source_errors": len(errors), "completion": assessment.state, "protocol_id": protocol_document["protocol_id"], "output_dir": str(args.output_dir)}))
         return 0 if records or not errors else 1
-    report = validate_output_dir(args.output_dir)
-    rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
-    if args.report:
-        args.report.write_text(rendered, encoding="utf-8")
+    raise AssertionError("run dispatcher received a non-run command")
+
+
+def _scientific_overrides(args: argparse.Namespace) -> list[str]:
+    checks = {
+        "--mode": getattr(args, "mode", None),
+        "--confirm-scope": getattr(args, "confirm_scope", False),
+        "--query": getattr(args, "query", None),
+        "--scope-note": getattr(args, "scope_note", None),
+        "--concept-group": getattr(args, "concept_group", None),
+        "--input": getattr(args, "input", None),
+        "--search-with-import": getattr(args, "search_with_import", False),
+        "--format": getattr(args, "format", "auto") != "auto",
+        "--from-year": getattr(args, "from_year", None),
+        "--to-year": getattr(args, "to_year", None),
+        "--strict-only": getattr(args, "strict_only", False),
+        "--limit": getattr(args, "limit", None) is not None,
+        "--per-page": getattr(args, "per_page", None) is not None,
+        "--max-pages": getattr(args, "max_pages", None) is not None,
+        "--semantic-scholar": getattr(args, "semantic_scholar", False),
+        "--seed-doi": getattr(args, "seed_doi", None),
+        "--seed-file": getattr(args, "seed_file", None),
+        "--expand-citations": getattr(args, "expand_citations", False),
+        "--citation-direction": getattr(args, "citation_direction", None),
+        "--citation-rounds": getattr(args, "citation_rounds", None) is not None,
+        "--citation-pages": getattr(args, "citation_pages", None) is not None,
+        "--saturation-low-new": getattr(args, "saturation_low_new", None) is not None,
+        "--saturation-rounds": getattr(args, "saturation_rounds", None) is not None,
+        "--ranking": getattr(args, "ranking", None),
+    }
+    return [flag for flag, value in checks.items() if value]
+
+
+def _configure_protocol_run(
+    args: argparse.Namespace, protocol_document: Mapping[str, Any]
+) -> None:
+    pagination = protocol_document["pagination"]
+    mode = protocol_document["mode"]
+    args.command = "run"
+    args.mode = "systematic" if mode == "systematic" else "quick"
+    args.query = list(protocol_document.get("compiled_queries") or [])
+    args.confirm_scope = True
+    args.scope_note = [
+        *(f"include: {value}" for value in protocol_document.get("inclusion_criteria", [])),
+        *(f"exclude: {value}" for value in protocol_document.get("exclusion_criteria", [])),
+        *(f"assumption: {value}" for value in protocol_document.get("assumptions", [])),
+    ]
+    args.concept_group = []
+    inputs = list(search_protocol.resolve_input_files(protocol_document, verify=True))
+    args.input = [inputs] if inputs else []
+    has_public_discovery = any(
+        item.get("tier") in {"T1", "T2"} and item.get("role") in {"primary", "fallback"}
+        for item in protocol_document.get("source_roles", [])
+    )
+    args.search_with_import = bool(inputs and args.query and has_public_discovery)
+    args.format = "auto"
+    args.journal_profile = getattr(args, "journal_profile", None) or default_journal_profile()
+    args.warning_profile = getattr(args, "warning_profile", None) or default_warning_profile()
+    args.from_year = protocol_document["year_range"].get("from")
+    args.to_year = protocol_document["year_range"].get("to")
+    args.strict_only = protocol_document["journal_pool_mode"] == "strict-only"
+    args.limit = pagination["limit"]
+    args.per_page = pagination["per_page"]
+    args.max_pages = pagination["max_pages"]
+    args.semantic_scholar = any(
+        item.get("source") == "Semantic Scholar" for item in protocol_document.get("source_roles", [])
+    )
+    args.seed_doi = []
+    args.seed_file = []
+    args.expand_citations = protocol_document.get("workflow") == "recall-and-gap-check"
+    args.citation_direction = []
+    args.citation_rounds = 1
+    args.citation_pages = 1
+    args.saturation_low_new = 2
+    args.saturation_rounds = int(protocol_document.get("stopping", {}).get("max_stagnant_rounds", 2)) or 1
+    args.ranking = protocol_document["ranking"]
+    args.offline_fixture = getattr(args, "offline_fixture", None)
+    args.skip_download = bool(getattr(args, "skip_download", False))
+    args.mailto = getattr(args, "mailto", None)
+    args.review_html = getattr(args, "review_html", None)
+    args.min_pdf_bytes = getattr(args, "min_pdf_bytes", 1024)
+
+
+def _start_run_state(output_dir: Path, protocol_document: Mapping[str, Any]) -> None:
+    state_path = _run_state_path(output_dir)
+    protocol_hash = search_protocol.canonical_protocol_hash(protocol_document)
+    if state_path.exists():
+        state = run_state.load_run_state(state_path)
+        run_state.assert_valid_run_state(
+            state,
+            expected_protocol_id=protocol_document["protocol_id"],
+            expected_protocol_hash=protocol_hash,
+        )
     else:
-        print(rendered, end="")
-    return 0 if report["valid"] else 1
+        state = run_state.create_run_state(
+            protocol_document["protocol_id"], protocol_hash, initial_state="confirmed"
+        )
+    state = run_state.transition_run_state(state, "running", reason="execution started")
+    run_state.save_run_state(state_path, state)
+
+
+def _mark_run_interrupted(output_dir: Path, error: BaseException) -> None:
+    path = _run_state_path(output_dir)
+    if not path.exists():
+        return
+    try:
+        state = run_state.load_run_state(path)
+        target = "paused" if isinstance(error, KeyboardInterrupt) else "failed"
+        state = run_state.transition_run_state(
+            state,
+            target,
+            reason="execution interrupted" if target == "paused" else "execution failed",
+            details={"error_type": type(error).__name__, "message": str(error)},
+        )
+        run_state.save_run_state(path, state)
+    except (OSError, ValueError):
+        return
+
+
+def _review_command(args: argparse.Namespace) -> int:
+    ledger_path = args.output_dir / "02-paper-ledger.csv"
+    if args.apply is None:
+        destination = review_html.generate_review_html(ledger_path)
+        print(json.dumps({"review_html": str(destination)}))
+        return 0
+    result = apply_review_decisions(args.output_dir, args.apply)
+    state_path = _run_state_path(args.output_dir)
+    if state_path.exists():
+        state = run_state.load_run_state(state_path)
+        if state["state"] == "review-required":
+            remaining_reasons = [
+                reason for reason in state.get("review_reasons", [])
+                if reason.startswith("seed not recalled:")
+            ]
+            if result["remaining_human_review"]:
+                remaining_reasons.append(
+                    f"{result['remaining_human_review']} unresolved human-review record(s)"
+                )
+            state = run_state.with_run_findings(
+                state,
+                limitations=state.get("limitations", []),
+                review_reasons=remaining_reasons,
+                errors=state.get("errors", []),
+            )
+            if not remaining_reasons:
+                target = "complete-with-limitations" if state.get("limitations") else "complete"
+                state = run_state.transition_run_state(
+                    state, target, reason="human review decisions applied", details=result
+                )
+            run_state.save_run_state(state_path, state)
+    print(json.dumps(result))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command == "plan":
+        return create_protocol_plan(args)
+    if args.command == "confirm":
+        return confirm_protocol_plan(args)
+    if args.command == "review":
+        return _review_command(args)
+    if args.command == "validate":
+        report = validate_output_dir(args.output_dir)
+        rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+        if args.report:
+            args.report.write_text(rendered, encoding="utf-8")
+        else:
+            print(rendered, end="")
+        if not report["valid"]:
+            return 1
+        if args.completion and report["completion"] != "complete":
+            return 2
+        return 0
+
+    original_command = args.command
+    protocol_path = _protocol_path(args.output_dir)
+    legacy_invocation = not protocol_path.exists()
+    if original_command == "resume" and legacy_invocation:
+        raise SystemExit("resume requires an existing search-protocol.json")
+    if not legacy_invocation:
+        overrides = _scientific_overrides(args)
+        if overrides:
+            raise SystemExit(
+                "confirmed protocol runs do not accept scientific CLI overrides "
+                f"({', '.join(overrides)}); create a new protocol"
+            )
+        protocol_document = search_protocol.load_protocol(protocol_path, require_runnable=True)
+        _configure_protocol_run(args, protocol_document)
+        verify_protocol_dependencies(
+            protocol_document, args.output_dir, args.journal_profile, args.warning_profile
+        )
+    else:
+        args.mode = args.mode or "quick"
+        args.per_page = args.per_page or 100
+        args.citation_rounds = args.citation_rounds or 1
+        args.citation_pages = args.citation_pages or 1
+        args.saturation_low_new = 2 if args.saturation_low_new is None else args.saturation_low_new
+        args.saturation_rounds = args.saturation_rounds or 2
+        args.ranking = args.ranking or "composite"
+        args.journal_profile = args.journal_profile or default_journal_profile()
+        args.warning_profile = args.warning_profile or default_warning_profile()
+        input_paths = [path for group in args.input for path in group]
+        queries = [normalize_space(query) for query in (args.query or []) if normalize_space(query)]
+        if not queries and not input_paths and not args.offline_fixture:
+            raise SystemExit("run requires --query, --input, --offline-fixture, or a planned protocol")
+        if args.mode == "systematic" and not args.confirm_scope:
+            raise SystemExit("systematic mode requires --confirm-scope after confirming the research boundary")
+        protocol_document = _legacy_protocol(args, queries, input_paths)
+        search_protocol.save_protocol(protocol_path, protocol_document, require_runnable=True)
+        _write_protocol_summary(args.output_dir, protocol_document)
+    _start_run_state(args.output_dir, protocol_document)
+    try:
+        return _execute_run(args, protocol_document, legacy_invocation=legacy_invocation)
+    except BaseException as exc:
+        _mark_run_interrupted(args.output_dir, exc)
+        raise
 
 
 if __name__ == "__main__":
