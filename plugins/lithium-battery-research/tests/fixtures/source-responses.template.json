@@ -1,0 +1,68 @@
+{
+  "openalex": {
+    "records": [
+      {
+        "id": "https://openalex.org/W9000000001",
+        "title": "Low-temperature pulse heating of lithium-ion cells",
+        "authors": ["Avery Chen", "Morgan Lee"],
+        "first_author": "Avery Chen",
+        "doi": "https://doi.org/10.5555/lbr.0001",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2024,
+        "document_type": "article",
+        "abstract": "Pulse heating performance at low temperature.",
+        "oa_status": "open",
+        "pdf_url": null
+      },
+      {
+        "id": "https://openalex.org/W9000000002",
+        "title": "Pack-level electrothermal estimation for cold operation",
+        "authors": ["Jordan Kim", "Taylor Singh"],
+        "first_author": "Jordan Kim",
+        "doi": null,
+        "journal": "IEEE Transactions on Transportation Electrification",
+        "issn": "2332-7782",
+        "year": 2023,
+        "document_type": "article",
+        "abstract": "Electrothermal state estimation for battery packs.",
+        "oa_status": "closed",
+        "pdf_url": null
+      },
+      {
+        "id": "https://openalex.org/W9000000003",
+        "title": "Bidirectional current heating for rapid cold start",
+        "authors": ["Robin Garcia", "Drew Miller"],
+        "first_author": "Robin Garcia",
+        "doi": "https://doi.org/10.5555/lbr.0008",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2025,
+        "document_type": "article",
+        "abstract": "A rapid cold-start heating experiment.",
+        "oa_status": "open",
+        "pdf_url": "{{BASE_URL}}/valid-paper.pdf"
+      },
+      {
+        "id": "https://openalex.org/W9000000004",
+        "title": "Alternating-current heating with thermal safeguards",
+        "authors": ["Alex Morgan", "Sam Taylor"],
+        "first_author": "Alex Morgan",
+        "doi": "https://doi.org/10.5555/lbr.0009",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2025,
+        "document_type": "article",
+        "abstract": "Alternating-current heating with thermal safeguards.",
+        "oa_status": "open",
+        "pdf_url": "{{BASE_URL}}/not-a-paper.html"
+      }
+    ]
+  },
+  "crossref": {
+    "error": {
+      "kind": "timeout",
+      "message": "offline fixture: simulated upstream timeout"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithium Battery Reader"
+  short_description: "Read and compare lithium-battery Research Articles"
+  default_prompt: "Use $reader to analyze these lithium-battery Research Articles from full text with traceable evidence."

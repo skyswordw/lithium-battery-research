@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "authority": "Chinese Academy of Sciences National Science Library Journal Ranking Team",
+  "policy": "exclude-if-listed-in-any-official-edition",
+  "coverage_through": 2025,
+  "active_required_status": "clear-through-2025",
+  "official_index": "https://earlywarning.fenqubiao.com/",
+  "official_editions": [
+    {
+      "year": 2020,
+      "url": "https://earlywarning.fenqubiao.com/zh-cn/early-warning-journal-list-2020.md"
+    },
+    {
+      "year": 2021,
+      "url": "https://earlywarning.fenqubiao.com/zh-cn/early-warning-journal-list-2021.md"
+    },
+    {
+      "year": 2023,
+      "url": "https://earlywarning.fenqubiao.com/zh-cn/early-warning-journal-list-2023.md"
+    },
+    {
+      "year": 2024,
+      "url": "https://earlywarning.fenqubiao.com/zh-cn/early-warning-journal-list-2024.md"
+    },
+    {
+      "year": 2025,
+      "url": "https://earlywarning.fenqubiao.com/zh-cn/early-warning-journal-list-2025.md"
+    }
+  ],
+  "offline_profile": {
+    "checked_on": "2026-07-13",
+    "result": "zero-active-hits",
+    "match_keys": ["normalized-journal-title", "issn"],
+    "source_tables_bundled": false
+  },
+  "refresh": {
+    "command": "python3 validate_profile.py --check-official-warning-lists",
+    "network_required": true,
+    "failure_mode": "fail-closed-for-profile-updates",
+    "storage": "Do not bundle fetched full warning-list pages; retain only validation status and matched records."
+  },
+  "ranking_data": {
+    "bundled": false,
+    "note": "The journal pool carries candidate labels only and does not redistribute a CAS ranking table."
+  }
+}

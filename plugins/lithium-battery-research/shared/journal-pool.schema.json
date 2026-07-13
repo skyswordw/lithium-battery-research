@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/lithium-battery-research/journal-pool.schema.json",
+  "title": "Lithium battery research journal pool row",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "journal",
+    "issn",
+    "journal_tier",
+    "cas_zone_candidate",
+    "warning_status",
+    "active",
+    "topic_tags"
+  ],
+  "properties": {
+    "journal": {
+      "type": "string",
+      "minLength": 1
+    },
+    "issn": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{3}[0-9X]$"
+    },
+    "journal_tier": {
+      "type": "string",
+      "enum": ["strict", "supplement"]
+    },
+    "cas_zone_candidate": {
+      "type": "string",
+      "enum": [
+        "2025-cas-major-zone-1-candidate",
+        "2025-cas-major-zone-2-candidate"
+      ]
+    },
+    "warning_status": {
+      "type": "string",
+      "enum": [
+        "clear-through-2025",
+        "historical-warning-hit",
+        "not-checked"
+      ]
+    },
+    "active": {
+      "type": "string",
+      "enum": ["true", "false"]
+    },
+    "topic_tags": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*(?:\\|[a-z0-9]+(?:-[a-z0-9]+)*)*$"
+    }
+  },
+  "x-profile-counts": {
+    "strict": 43,
+    "supplement": 8,
+    "active_total": 51
+  },
+  "x-tier-ranking": {
+    "strict": "2025-cas-major-zone-1-candidate",
+    "supplement": "2025-cas-major-zone-2-candidate"
+  }
+}

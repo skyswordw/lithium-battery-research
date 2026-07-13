@@ -1,0 +1,37 @@
+{
+  "name": "lithium-battery-research",
+  "version": "0.1.0",
+  "description": "Find, screen, acquire, cite, read, compare, and track lithium-battery research papers with traceable journal, source, and evidence policies.",
+  "author": {
+    "name": "Lithium Battery Research Maintainers"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "lithium battery",
+    "literature search",
+    "research papers",
+    "citation",
+    "paper reading",
+    "literature tracking"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lithium Battery Research",
+    "shortDescription": "Traceable lithium-battery literature workflows",
+    "longDescription": "Search and import research papers, apply a curated lithium-battery journal profile, exclude historical warning-list journals and non-research document types, deduplicate records, acquire legitimate open-access PDFs, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
+    "developerName": "Lithium Battery Research Maintainers",
+    "category": "Education",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "Find recent lithium-battery Research Articles for a focused topic",
+      "Screen my literature export against the configured journal pool",
+      "Find evidence-backed citations for this technical claim",
+      "Read these battery papers with traceable evidence",
+      "Track new papers and produce a weekly delta report"
+    ]
+  }
+}

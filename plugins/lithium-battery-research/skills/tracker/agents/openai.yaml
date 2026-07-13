@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lithium Battery Tracker"
+  short_description: "Track new lithium-battery Research Articles over time"
+  default_prompt: "Use $tracker to update my lithium-battery literature ledger and produce a weekly or monthly delta report."

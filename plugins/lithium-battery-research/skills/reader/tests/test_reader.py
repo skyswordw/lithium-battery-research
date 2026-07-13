@@ -1,0 +1,237 @@
+from __future__ import annotations
+
+import csv
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+SKILL_DIR = Path(__file__).resolve().parents[1]
+SCRIPT = SKILL_DIR / "scripts" / "reader.py"
+DIMENSIONS = (
+    "problem",
+    "representation",
+    "input_output",
+    "objective",
+    "computation",
+    "data",
+    "evidence",
+    "delta",
+    "limitation",
+)
+
+
+class ReaderCliTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.finder = self.root / "finder"
+        self.output = self.root / "reader"
+        (self.finder / "papers").mkdir(parents=True)
+        self.pdf = self.finder / "papers" / "paper.pdf"
+        self.pdf.write_bytes(b"%PDF-1.4\nreader fixture\n")
+
+    def tearDown(self) -> None:
+        self.temp.cleanup()
+
+    def run_cli(self, *args: str, expected: int = 0) -> subprocess.CompletedProcess[str]:
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+        return result
+
+    def write_ledger(self, rows: list[dict[str, str]]) -> None:
+        fields = [
+            "title",
+            "doi",
+            "journal",
+            "year",
+            "decision",
+            "fulltext_status",
+            "fulltext_path",
+        ]
+        with (self.finder / "02-paper-ledger.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=fields)
+            writer.writeheader()
+            writer.writerows(rows)
+
+    def prepare(self, pdf_path: str = "papers/paper.pdf") -> Path:
+        self.write_ledger(
+            [
+                {
+                    "title": "Low-temperature battery heating",
+                    "doi": "10.1000/reader.1",
+                    "journal": "Applied Energy",
+                    "year": "2025",
+                    "decision": "include",
+                    "fulltext_status": "downloaded",
+                    "fulltext_path": pdf_path,
+                },
+                {
+                    "title": "Excluded review",
+                    "doi": "10.1000/review.1",
+                    "journal": "Applied Energy",
+                    "year": "2024",
+                    "decision": "exclude",
+                    "fulltext_status": "downloaded",
+                    "fulltext_path": pdf_path,
+                },
+            ]
+        )
+        self.run_cli("prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output))
+        records = list((self.output / "records").glob("*.json"))
+        self.assertEqual(1, len(records))
+        return records[0]
+
+    def complete_record(self, path: Path) -> dict:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["reading_status"] = "complete"
+        record["coverage"] = {"pages_read": ["1-12"], "sections_read": ["all"], "notes": ""}
+        for index, dimension in enumerate(DIMENSIONS, start=1):
+            record["dimensions"][dimension] = {
+                "summary": f"Verified {dimension} summary.",
+                "claims": [
+                    {
+                        "claim_id": f"{record['paper_id']}-{dimension}-01",
+                        "statement": f"Verified statement for {dimension}.",
+                        "evidence_scope": "full_text",
+                        "support": "direct",
+                        "locator": {
+                            "section": dimension,
+                            "page": str(index),
+                            "figure": "",
+                            "table": "",
+                            "supplement": "",
+                        },
+                        "excerpt": "",
+                        "confidence": "high",
+                        "notes": "",
+                    }
+                ],
+                "unknowns": [],
+            }
+        path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        return record
+
+    def test_prepare_creates_contract_and_only_included_rows(self) -> None:
+        record_path = self.prepare()
+        expected = {
+            "00-reader-intake.md",
+            "01-reading-queue.csv",
+            "02-evidence-ledger.csv",
+            "03-cross-paper-synthesis.md",
+            "04-human-check.md",
+            "synthesis.json",
+            "records",
+            "papers",
+        }
+        self.assertTrue(expected.issubset({path.name for path in self.output.iterdir()}))
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        self.assertEqual("pending", record["reading_status"])
+        self.assertEqual(list(DIMENSIONS), list(record["dimensions"]))
+        self.run_cli("validate", "--output-dir", str(self.output), "--allow-incomplete")
+
+    def test_missing_pdf_is_blocked_and_fails_final_validation(self) -> None:
+        record_path = self.prepare("papers/missing.pdf")
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        self.assertEqual("blocked", record["reading_status"])
+        self.assertEqual("missing", record["pdf_status"])
+        self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("PDF is `missing`", (self.output / "04-human-check.md").read_text(encoding="utf-8"))
+
+    def test_complete_record_renders_evidence_and_validates(self) -> None:
+        record_path = self.prepare()
+        record = self.complete_record(record_path)
+        first_claim = record["dimensions"]["problem"]["claims"][0]["claim_id"]
+        synthesis = {
+            "schema_version": "1.0",
+            "scope": "Cold-operation heating studies.",
+            "comparisons": [
+                {
+                    "theme": "Heating objective",
+                    "statement": "The paper evaluates a defined heating objective.",
+                    "supporting_claim_ids": [first_claim],
+                    "contradicting_claim_ids": [],
+                    "confidence": "high",
+                    "notes": "",
+                }
+            ],
+            "gaps": ["Only one paper is available."],
+        }
+        (self.output / "synthesis.json").write_text(json.dumps(synthesis, indent=2) + "\n", encoding="utf-8")
+        self.run_cli("render", "--output-dir", str(self.output))
+        self.run_cli("validate", "--output-dir", str(self.output))
+        ledger = (self.output / "02-evidence-ledger.csv").read_text(encoding="utf-8")
+        self.assertIn(first_claim, ledger)
+        self.assertIn("full_text", ledger)
+        self.assertIn(first_claim, (self.output / "03-cross-paper-synthesis.md").read_text(encoding="utf-8"))
+
+    def test_metadata_cannot_support_scientific_claim(self) -> None:
+        record_path = self.prepare()
+        record = self.complete_record(record_path)
+        record["dimensions"]["problem"]["claims"][0]["evidence_scope"] = "metadata"
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        result = self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("must be abstract or full_text", result.stderr)
+
+    def test_full_text_claim_requires_locator(self) -> None:
+        record_path = self.prepare()
+        record = self.complete_record(record_path)
+        record["dimensions"]["problem"]["claims"][0]["locator"] = {
+            "section": "",
+            "page": "",
+            "figure": "",
+            "table": "",
+            "supplement": "",
+        }
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        result = self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("source locator is required", result.stderr)
+
+    def test_validation_rechecks_available_pdf(self) -> None:
+        record_path = self.prepare()
+        self.complete_record(record_path)
+        self.pdf.unlink()
+        result = self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("source PDF is missing or invalid", result.stderr)
+
+    def test_inferred_claim_cannot_have_high_confidence(self) -> None:
+        record_path = self.prepare()
+        record = self.complete_record(record_path)
+        record["dimensions"]["problem"]["claims"][0]["support"] = "inferred"
+        record_path.write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+        result = self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("inferred support cannot have high confidence", result.stderr)
+
+    def test_synthesis_rejects_unknown_claim_id(self) -> None:
+        record_path = self.prepare()
+        self.complete_record(record_path)
+        synthesis = {
+            "schema_version": "1.0",
+            "scope": "",
+            "comparisons": [
+                {
+                    "theme": "Mismatch",
+                    "statement": "Unsupported comparison.",
+                    "supporting_claim_ids": ["missing-claim"],
+                    "contradicting_claim_ids": [],
+                    "confidence": "low",
+                    "notes": "",
+                }
+            ],
+            "gaps": [],
+        }
+        (self.output / "synthesis.json").write_text(json.dumps(synthesis, indent=2) + "\n", encoding="utf-8")
+        result = self.run_cli("validate", "--output-dir", str(self.output), expected=1)
+        self.assertIn("unknown claim ID missing-claim", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

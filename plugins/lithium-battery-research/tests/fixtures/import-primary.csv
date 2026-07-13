@@ -1,0 +1,9 @@
+title,authors,first_author,doi,doi_url,journal,issn,year,document_type,abstract,source,oa_status,pdf_url
+Low-temperature pulse heating of lithium-ion cells,"Avery Chen; Morgan Lee",Avery Chen,10.5555/lbr.0001,https://doi.org/10.5555/lbr.0001,Applied Energy,0306-2619,2024,Research Article,Pulse heating performance at low temperature,scopus,open,
+Pack-level electrothermal estimation for cold operation,"Jordan Kim; Taylor Singh",Jordan Kim,,,IEEE Transactions on Transportation Electrification,2332-7782,2023,Article,Electrothermal state estimation for battery packs,wos,closed,
+Review of low-temperature battery heating methods,"Riley Patel; Casey Wu",Riley Patel,10.5555/lbr.0002,https://doi.org/10.5555/lbr.0002,Applied Energy,0306-2619,2024,Review,Review of battery heating strategies,scopus,closed,
+Adaptive heating control under subzero conditions,"Devon Park; Quinn Zhao",Devon Park,10.5555/lbr.0003,https://doi.org/10.5555/lbr.0003,International Journal of Energy Research,0363-907X,2022,Article,Adaptive battery heating control,wos,closed,
+Cell warming in an unrelated outlet,"Emerson Liu; Parker Shaw",Emerson Liu,10.5555/lbr.0004,https://doi.org/10.5555/lbr.0004,Journal of Synthetic Battery Studies,0000-0000,2024,Article,Cell warming experiment,scopus,closed,
+Legacy resistance heating experiment,"Harper Jones; Rowan Ali",Harper Jones,10.5555/lbr.0005,https://doi.org/10.5555/lbr.0005,Applied Energy,0306-2619,2017,Article,An older resistance heating experiment,wos,closed,
+Cold-start thermal response dataset,"Sydney Evans; Reese Wang",Sydney Evans,10.5555/lbr.0006,https://doi.org/10.5555/lbr.0006,Applied Thermal Engineering,1359-4311,2024,,Cold-start thermal response measurements,scopus,closed,
+Internal heating with impedance feedback,"Cameron Diaz; Finley Brown",Cameron Diaz,10.5555/lbr.0007,https://doi.org/10.5555/lbr.9999,Applied Energy,0306-2619,2024,Article,Impedance feedback for internal heating,wos,closed,

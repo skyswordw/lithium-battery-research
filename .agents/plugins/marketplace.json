@@ -1,0 +1,20 @@
+{
+  "name": "lithium-battery-research",
+  "interface": {
+    "displayName": "Lithium Battery Research"
+  },
+  "plugins": [
+    {
+      "name": "lithium-battery-research",
+      "source": {
+        "source": "local",
+        "path": "./plugins/lithium-battery-research"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Education"
+    }
+  ]
+}
