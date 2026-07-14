@@ -20,7 +20,7 @@ Automatically request a file only when all applicable conditions hold:
 
 Send only a descriptive `User-Agent` and `Accept`. Do not send cookies, authorization headers, stored browser state, referrer credentials, or tokens. Validate every redirect before following it. Reject local, private, link-local, loopback, credential-bearing, and sensitive-query targets unless the local-address exception is enabled only in tests.
 
-For publisher discovery, use public DOI resolution, citation PDF metadata, standard PDF links, and a narrow IEEE record adapter. Do not guess hidden endpoints or continue after a login, CAPTCHA, WAF, or access challenge. A failed network probe means entitlement is unknown, not that the institution lacks a subscription.
+For publisher discovery, use public DOI resolution, citation PDF metadata, standard PDF links, and a narrow IEEE record adapter. For IEEE, request the public `stamp/stamp.jsp` container first and accept only a same-host embedded `stampPDF` URL carrying the same article number. Do not guess hidden endpoints or continue after a login, CAPTCHA, WAF, or access challenge. A failed network probe means entitlement is unknown, not that the institution lacks a subscription.
 
 ## Manual Acquisition
 

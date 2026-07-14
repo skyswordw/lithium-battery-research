@@ -393,15 +393,14 @@ class DownloaderTests(unittest.TestCase):
             allow_local_urls=True,
         )
         downloader.authorize_workspace(self.output, "institution-network-direct")
-        embedded = "https://ieeexplore.ieee.org/ielx7/1234567/paper.pdf"
+        container = "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=1234567"
+        embedded = "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=1234567"
         calls: list[str] = []
 
         def fake_get(url, headers, max_bytes):
             calls.append(url)
             self.assertEqual({"Accept", "User-Agent"}, set(headers))
-            if url == article:
-                return 202, {"content-type": "text/html", "x-final-url": article}, b""
-            if "stampPDF/getPDF.jsp" in url:
+            if url == container:
                 body = f'<html><iframe src="{embedded}"></iframe></html>'.encode()
                 return 200, {"content-type": "text/html", "x-final-url": url}, body
             if url == embedded:

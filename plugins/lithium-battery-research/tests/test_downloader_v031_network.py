@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 PLUGIN = Path(__file__).resolve().parents[1]
@@ -174,6 +175,9 @@ class DownloaderV031NetworkTests(unittest.TestCase):
         )
         self.assertEqual(1, len(science_direct.calls), "challenge response must stop exploration")
         self.assertNotIn("pdf", " ".join(science_direct.raw_urls).casefold())
+        self.assertEqual(2, len(ieee.calls), "IEEE must use the public stamp container before the embedded PDF")
+        self.assertIn("/stamp/stamp.jsp", ieee.raw_urls[0])
+        self.assertIn("/stampPDF/getPDF.jsp", ieee.raw_urls[1])
         self.assertEqual([], downloader.validate_workspace(output))
 
         for call in [*ieee.calls, *science_direct.calls]:
@@ -190,6 +194,116 @@ class DownloaderV031NetworkTests(unittest.TestCase):
             self.assertNotIn(secret, corpus)
         self.assertNotIn("学校没有订阅", corpus)
         self.assertNotIn("not subscribed", corpus)
+
+    def test_ieee_container_only_accepts_same_article_embedded_pdf(self) -> None:
+        page_url = "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9214912"
+        body = b"""
+            <iframe src="/stampPDF/getPDF.jsp?tp=&amp;arnumber=9214912"></iframe>
+            <iframe src="/stampPDF/getPDF.jsp?tp=&amp;arnumber=9999999"></iframe>
+            <iframe src="/stampPDF/getPDF.jsp?arnumber=9214912&amp;arnumber=9999999"></iframe>
+            <iframe src="https://example.test/stampPDF/getPDF.jsp?arnumber=9214912"></iframe>
+            <iframe src="http://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber=9214912"></iframe>
+        """
+        self.assertEqual(
+            ["https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9214912"],
+            downloader.ieee_embedded_pdf_urls(page_url, body),
+        )
+        self.assertEqual(
+            [],
+            downloader.ieee_embedded_pdf_urls(
+                "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=", body
+            ),
+        )
+        self.assertEqual(
+            "",
+            downloader.ieee_pdf_url(
+                "https://ieeexplore.ieee.org/document/9214912?token=secret"
+            ),
+        )
+
+    def test_ieee_container_challenge_stops_before_pdf_endpoint(self) -> None:
+        output = self.root / "ieee-container-challenge"
+        self.plan_isolated(output)
+        downloader.authorize_workspace(output, "institution-network-direct")
+        calls: list[str] = []
+
+        def transport(url, _headers, _max_bytes):
+            calls.append(url)
+            if "ieeexplore.ieee.org/stamp/stamp.jsp" in url:
+                body = b'<a href="https://cdn.example.test/unrelated.pdf">link</a><iframe src="/stampPDF/getPDF.jsp?tp=&amp;arnumber=9214912"></iframe>'
+                return 202, {"content-type": "text/html", "x-final-url": url}, body
+            if "sciencedirect.com" in url or "doi.org/10.1016" in url:
+                return 403, {"content-type": "text/html", "x-final-url": url}, b"Verify you are human"
+            raise AssertionError(f"challenge must stop before another IEEE request: {url}")
+
+        rows, _ = downloader.execute_workspace(
+            output,
+            http_get=transport,
+            allow_local_urls=True,
+        )
+        ieee = next(row for row in rows if row["record_id"] == "ieee-drt")
+        self.assertEqual("access-challenge", ieee["access_status"])
+        self.assertEqual("access-challenge", ieee["reason_code"])
+        self.assertFalse(any("stampPDF/getPDF.jsp" in url for url in calls))
+
+    def test_ieee_container_redirect_remains_bound_to_route_and_article(self) -> None:
+        cases = (
+            ("external-html", "https://cdn.example.test/container", "text/html", b'<a href="https://cdn.example.test/unrelated.pdf">PDF</a>'),
+            ("wrong-article", "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9999999", "text/html", b'<iframe src="/stampPDF/getPDF.jsp?tp=&amp;arnumber=9999999"></iframe>'),
+            ("external-pdf", "https://cdn.example.test/unrelated.pdf", "application/pdf", pdf_bytes("10.1109/TTE.2020.3028475", "Low-Temperature Separating Lithium-Ion Battery Interfacial Polarization", 4096)),
+        )
+        for name, final_url, content_type, body in cases:
+            with self.subTest(name=name):
+                output = self.root / f"ieee-redirect-{name}"
+                self.plan_isolated(output)
+                downloader.authorize_workspace(output, "institution-network-direct")
+                calls: list[str] = []
+
+                def transport(url, _headers, _max_bytes):
+                    calls.append(url)
+                    if "ieeexplore.ieee.org/stamp/stamp.jsp" in url:
+                        return 200, {"content-type": content_type, "x-final-url": final_url}, body
+                    if "sciencedirect.com" in url or "doi.org/10.1016" in url:
+                        return 403, {"content-type": "text/html", "x-final-url": url}, b"Verify you are human"
+                    raise AssertionError(f"route mismatch must stop IEEE exploration: {url}")
+
+                rows, _ = downloader.execute_workspace(
+                    output,
+                    http_get=transport,
+                    allow_local_urls=True,
+                )
+                ieee = next(row for row in rows if row["record_id"] == "ieee-drt")
+                self.assertEqual("failed", ieee["access_status"])
+                self.assertEqual("publisher-route-mismatch", ieee["reason_code"])
+                self.assertEqual("", ieee["file_path"])
+                self.assertFalse(any("stampPDF/getPDF.jsp" in url for url in calls))
+                self.assertEqual([], list((output / "papers").iterdir()))
+
+    def test_redirect_handler_rejects_ieee_route_change_before_following(self) -> None:
+        handler = downloader.SafeRedirectHandler()
+        request = downloader.urllib.request.Request(
+            "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9214912"
+        )
+        rejected = (
+            "https://cdn.example.test/unrelated.pdf",
+            "http://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9214912",
+            "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9999999",
+        )
+        for target in rejected:
+            with self.subTest(target=target):
+                with self.assertRaisesRegex(downloader.DownloaderError, "trusted host or article number"):
+                    handler.redirect_request(request, None, 302, "Found", {}, target)
+
+        allowed = (
+            "https://ieeexplore.ieee.org/document/9214912",
+            "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9214912",
+        )
+        with mock.patch.object(downloader, "validate_download_url") as validate:
+            for target in allowed:
+                with self.subTest(target=target):
+                    redirected = handler.redirect_request(request, None, 302, "Found", {}, target)
+                    self.assertEqual(target, redirected.full_url)
+            self.assertEqual(len(allowed), validate.call_count)
 
     def test_oa_only_authorization_does_not_probe_closed_records(self) -> None:
         output = self.root / "oa-only"
@@ -243,8 +357,10 @@ class DownloaderV031NetworkTests(unittest.TestCase):
         wrong = FixtureHttpGet("wrong-paper-pdf")
         wrong_url = next(iter(wrong.responses.values()))["url"]
 
-        def wrong_pdf(_url, headers, max_bytes):
-            return wrong(wrong_url, headers, max_bytes)
+        def wrong_pdf(url, headers, max_bytes):
+            status, response_headers, body = wrong(wrong_url, headers, max_bytes)
+            response_headers["x-final-url"] = url
+            return status, response_headers, body
 
         rows, tasks = downloader.execute_workspace(
             output,

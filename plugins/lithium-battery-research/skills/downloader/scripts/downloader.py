@@ -21,6 +21,7 @@ import urllib.parse
 import urllib.request
 import zlib
 from collections import Counter
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
 
@@ -352,6 +353,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject credential-bearing or non-public redirect targets before following them."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+        if _ieee_url(req.full_url) is not None and not ieee_redirect_is_bound(req.full_url, newurl):
+            raise DownloaderError("IEEE redirect changed the trusted host or article number")
         validate_download_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -501,20 +504,112 @@ def discover_pdf_urls(page_url: str, data: bytes) -> list[str]:
     return candidates
 
 
-def ieee_pdf_url(url: str, data: bytes = b"") -> str:
-    """Return IEEE's standard PDF container endpoint for a public article record."""
+IEEE_HOST = "ieeexplore.ieee.org"
+IEEE_CONTAINER_PATH = "/stamp/stamp.jsp"
+IEEE_PDF_PATH = "/stampPDF/getPDF.jsp"
 
+
+def _ieee_url(url: str) -> urllib.parse.SplitResult | None:
     try:
-        hostname = (urllib.parse.urlsplit(url).hostname or "").casefold()
+        parsed = urllib.parse.urlsplit(url)
+        port = parsed.port
     except ValueError:
+        return None
+    if (
+        parsed.scheme.casefold() != "https"
+        or (parsed.hostname or "").casefold() != IEEE_HOST
+        or port not in {None, 443}
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+    ):
+        return None
+    return parsed
+
+
+def _single_ieee_arnumber(parsed: urllib.parse.SplitResult) -> str:
+    pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+    if any(key.casefold() not in {"arnumber", "tp"} for key, _ in pairs):
         return ""
-    if hostname != "ieeexplore.ieee.org":
+    article_numbers = [value for key, value in pairs if key.casefold() == "arnumber"]
+    tp_values = [value for key, value in pairs if key.casefold() == "tp"]
+    if len(article_numbers) != 1 or len(tp_values) > 1 or any(tp_values):
         return ""
-    text = data[:2_000_000].decode("utf-8", errors="ignore")
-    matches = re.findall(r"(?:document/|arnumber[=\"': ]+)(\d{5,12})", url + "\n" + text, re.I)
-    if not matches:
+    return article_numbers[0] if re.fullmatch(r"\d{5,12}", article_numbers[0]) else ""
+
+
+def ieee_article_number(url: str) -> str:
+    parsed = _ieee_url(url)
+    if parsed is None:
         return ""
-    return f"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber={matches[0]}"
+    article_match = re.fullmatch(r"/document/(\d{5,12})/?", parsed.path, re.I)
+    if article_match:
+        return article_match.group(1) if not parsed.query else ""
+    if parsed.path in {IEEE_CONTAINER_PATH, IEEE_PDF_PATH}:
+        return _single_ieee_arnumber(parsed)
+    return ""
+
+
+def ieee_container_article_number(url: str) -> str:
+    parsed = _ieee_url(url)
+    if parsed is None or parsed.path != IEEE_CONTAINER_PATH:
+        return ""
+    return _single_ieee_arnumber(parsed)
+
+
+def ieee_redirect_is_bound(request_url: str, final_url: str) -> bool:
+    """Require an IEEE redirect to retain the trusted host and article number."""
+
+    if _ieee_url(request_url) is None:
+        return True
+    requested_article_number = ieee_article_number(request_url)
+    return bool(
+        requested_article_number
+        and ieee_article_number(final_url) == requested_article_number
+    )
+
+
+def ieee_pdf_url(url: str, _data: bytes = b"") -> str:
+    """Return IEEE's public PDF container endpoint for an article record."""
+
+    article_number = ieee_article_number(url)
+    if not article_number:
+        return ""
+    return f"https://{IEEE_HOST}{IEEE_CONTAINER_PATH}?tp=&arnumber={article_number}"
+
+
+class _IeeeStampParser(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.links: list[str] = []
+
+    def handle_starttag(self, _tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        for name, value in attrs:
+            if name.casefold() in {"href", "src"} and value:
+                self.links.append(value)
+
+
+def ieee_embedded_pdf_urls(page_url: str, data: bytes) -> list[str]:
+    """Extract same-article IEEE PDF URLs from a standard stamp container."""
+
+    expected_article_number = ieee_container_article_number(page_url)
+    if not expected_article_number:
+        return []
+
+    parser = _IeeeStampParser()
+    parser.feed(data[:2_000_000].decode("utf-8", errors="ignore").replace(r"\/", "/"))
+    candidates: list[str] = []
+    for link in parser.links:
+        candidate = urllib.parse.urljoin(page_url, link.strip())
+        parsed = _ieee_url(candidate)
+        if parsed is None or parsed.path != IEEE_PDF_PATH:
+            continue
+        if _single_ieee_arnumber(parsed) != expected_article_number:
+            continue
+        canonical = f"https://{IEEE_HOST}{IEEE_PDF_PATH}?tp=&arnumber={expected_article_number}"
+        if canonical not in candidates:
+            candidates.append(canonical)
+    return candidates
 
 
 def public_headers(accept: str) -> dict[str, str]:
@@ -921,6 +1016,12 @@ def acquire_from_urls(
             failures.append((priority["failed"], "failed", "network-or-url-safety-failure", url))
             continue
 
+        requested_is_ieee = _ieee_url(url) is not None
+        final_is_ieee = _ieee_url(final_url) is not None
+        if requested_is_ieee and not ieee_redirect_is_bound(url, final_url):
+            failures.append((priority["failed"], "failed", "publisher-route-mismatch", url))
+            break
+
         classification, reason_code = classify_response(status, headers, data)
         if 200 <= status < 300 and content_type == "application/pdf" and data.startswith(b"%PDF-"):
             try:
@@ -937,7 +1038,10 @@ def acquire_from_urls(
 
         discovered: list[str] = []
         if 200 <= status < 300 and ("html" in content_type or data.lstrip().startswith(b"<")):
-            discovered.extend(discover_pdf_urls(final_url, data))
+            if requested_is_ieee or final_is_ieee:
+                discovered.extend(ieee_embedded_pdf_urls(final_url, data))
+            else:
+                discovered.extend(discover_pdf_urls(final_url, data))
         ieee_url = ieee_pdf_url(final_url, data)
         if ieee_url and ieee_url not in seen:
             discovered.append(ieee_url)

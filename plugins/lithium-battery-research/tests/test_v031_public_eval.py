@@ -110,7 +110,7 @@ class V031FrozenTransportTests(unittest.TestCase):
             set(schedules),
         )
         self.assertEqual(
-            [302, 200, 200],
+            [302, 200, 200, 200],
             [item["status"] for item in schedules["ieee-network-direct"]["requests"]],
         )
         ieee_pdf = schedules["ieee-network-direct"]["requests"][-1]

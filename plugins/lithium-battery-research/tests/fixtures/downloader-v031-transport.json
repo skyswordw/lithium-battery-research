@@ -22,7 +22,15 @@
           "body": "<html><head><meta name=\"citation_title\" content=\"Low-Temperature Separating Lithium-Ion Battery Interfacial Polarization Based on Distribution of Relaxation Times (DRT) of Impedance\"><meta name=\"citation_doi\" content=\"10.1109/TTE.2020.3028475\"><meta name=\"citation_pdf_url\" content=\"https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9214912\"></head></html>"
         },
         {
-          "url": "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?arnumber=9214912",
+          "url": "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=9214912",
+          "status": 200,
+          "headers": {
+            "content-type": "text/html; charset=utf-8"
+          },
+          "body": "<html><body><a href=\"https://cdn.example.test/unrelated.pdf\">untrusted</a><iframe src=\"/stampPDF/getPDF.jsp?tp=&amp;arnumber=9999999\"></iframe><iframe src=\"/stampPDF/getPDF.jsp?tp=&amp;arnumber=9214912\"></iframe></body></html>"
+        },
+        {
+          "url": "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=9214912",
           "status": 200,
           "headers": {
             "content-type": "application/pdf"
