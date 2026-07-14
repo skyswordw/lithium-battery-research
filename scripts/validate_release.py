@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
+EXPECTED_VERSION = "0.3.1"
 FORBIDDEN = {
     "private key": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
     "credential URL": re.compile(r"https?://[^/@\s]+:[^/@\s]+@"),
@@ -50,6 +51,15 @@ def validate_plugin() -> None:
     version = str(manifest.get("version", ""))
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         fail("public release version must be stable semver without a cachebuster")
+    if version != EXPECTED_VERSION:
+        fail(f"plugin version must be {EXPECTED_VERSION}")
+    finder_manifest = (PLUGIN / "skills" / "finder" / "manifest.yaml").read_text(encoding="utf-8")
+    if not re.search(rf"(?m)^version:\s*{re.escape(version)}\s*$", finder_manifest):
+        fail("Finder manifest version does not match plugin version")
+    finder_script = (PLUGIN / "skills" / "finder" / "scripts" / "finder.py").read_text(encoding="utf-8")
+    expected_code_version = f'"code_version": "finder-v{version}"'
+    if expected_code_version not in finder_script:
+        fail("Finder run code version does not match plugin version")
     skills = {path.parent.name for path in (PLUGIN / "skills").glob("*/SKILL.md")}
     if skills != EXPECTED_SKILLS:
         fail(f"unexpected Skill set: {sorted(skills)}")

@@ -12,7 +12,7 @@ Do not add client notes, faculty profiles, private paper lists, credentials, coo
 
 ## Skills
 
-The active Skills are `finder`, `citation`, `reader`, and `tracker`. New Skills should use short lowercase kebab-case names because the plugin provides the namespace.
+The active Skills are `finder`, `citation`, `downloader`, `reader`, and `tracker`. New Skills should use short lowercase kebab-case names because the plugin provides the namespace.
 
 Keep discovery and screening in Finder, evidence interpretation in Reader, citation mapping in Citation, and incremental state in Tracker. Publisher-specific institutional downloading should be a separate Skill and must stop for CAPTCHA or anti-automation challenges.
 
@@ -21,7 +21,7 @@ Keep discovery and screening in Finder, evidence interpretation in Reader, citat
 - Treat bundled CAS major-zone labels as candidate configuration, not official institutional verification.
 - Exclude historical CAS warning-list matches before other filters.
 - Include Research Articles by default and exclude Review, Perspective, Editorial, and Conference Paper records.
-- Download only lawful OA files automatically. Never bypass paywalls or access controls.
+- Download lawful OA files automatically. Institution-network direct retrieval is also allowed only after task-local user confirmation, without credentials, cookies, tokens, authentication headers, CAPTCHA bypass, or anti-automation circumvention.
 - Preserve source provenance, partial failures, uncertainty, and human-review items.
 
 ## Validation

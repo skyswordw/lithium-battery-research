@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/lithium-battery-research/search-protocol.schema.json",
-  "title": "Finder Search Protocol 1.0",
+  "title": "Finder Search Protocol 1.1",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -22,6 +22,7 @@
     "inclusion_criteria",
     "exclusion_criteria",
     "year_range",
+    "date_range",
     "journal_pool_mode",
     "concept_groups",
     "compiled_queries",
@@ -34,10 +35,13 @@
     "policy_versions",
     "assumptions",
     "unresolved_questions",
+    "scope_review",
+    "requested_downstream_stages",
+    "execution_plan",
     "confirmation"
   ],
   "properties": {
-    "protocol_version": {"const": "1.0"},
+    "protocol_version": {"const": "1.1"},
     "protocol_id": {"type": "string", "pattern": "^sp1-[0-9a-f]{20}$"},
     "status": {"type": "string", "enum": ["draft", "confirmed"]},
     "mode": {"type": "string", "enum": ["quick", "systematic", "import"]},
@@ -63,6 +67,17 @@
       "properties": {
         "from": {"type": ["integer", "null"], "minimum": 1900, "maximum": 2100},
         "to": {"type": ["integer", "null"], "minimum": 1900, "maximum": 2100}
+      }
+    },
+    "date_range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to", "database_years", "interpretation"],
+      "properties": {
+        "from": {"type": ["string", "null"], "format": "date"},
+        "to": {"type": ["string", "null"], "format": "date"},
+        "database_years": {"$ref": "#/$defs/yearRange"},
+        "interpretation": {"type": "string"}
       }
     },
     "journal_pool_mode": {
@@ -126,6 +141,13 @@
     },
     "assumptions": {"$ref": "#/$defs/stringArray"},
     "unresolved_questions": {"$ref": "#/$defs/stringArray"},
+    "scope_review": {"$ref": "#/$defs/scopeReview"},
+    "requested_downstream_stages": {
+      "type": "array",
+      "items": {"type": "string", "enum": ["reader", "citation", "downloader"]},
+      "uniqueItems": true
+    },
+    "execution_plan": {"$ref": "#/$defs/executionPlan"},
     "confirmation": {
       "oneOf": [
         {"type": "null"},
@@ -148,6 +170,73 @@
       "type": "array",
       "items": {"type": "string", "minLength": 1},
       "uniqueItems": true
+    },
+    "yearRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "from": {"type": ["integer", "null"], "minimum": 1900, "maximum": 2100},
+        "to": {"type": ["integer", "null"], "minimum": 1900, "maximum": 2100}
+      }
+    },
+    "scopeOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1}
+      }
+    },
+    "scopeQuestion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "field", "prompt", "selection_mode", "options", "default", "answer", "status"],
+      "properties": {
+        "id": {"type": "string", "enum": ["system-level", "heating-route", "exclude-adjacent", "priority-outcomes", "experimental-evidence"]},
+        "field": {"type": "string", "minLength": 1},
+        "prompt": {"type": "string", "minLength": 1},
+        "selection_mode": {"type": "string", "enum": ["single", "multiple"]},
+        "options": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/scopeOption"}},
+        "default": {"$ref": "#/$defs/stringArray"},
+        "answer": {"$ref": "#/$defs/stringArray"},
+        "status": {"type": "string", "enum": ["open", "resolved"]}
+      }
+    },
+    "scopeReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "questions", "field_sources", "defaults", "risks"],
+      "properties": {
+        "state": {"type": "string", "enum": ["needs-review", "ready", "defaults-accepted", "resolved"]},
+        "questions": {"type": "array", "maxItems": 5, "items": {"$ref": "#/$defs/scopeQuestion"}},
+        "field_sources": {"type": "object", "additionalProperties": {"type": "string", "enum": ["user-supplied", "inferred-default", "user-confirmed", "unspecified"]}},
+        "defaults": {"type": "object", "additionalProperties": {"$ref": "#/$defs/stringArray"}},
+        "risks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "message"],
+            "properties": {"code": {"type": "string", "minLength": 1}, "message": {"type": "string", "minLength": 1}}
+          }
+        }
+      }
+    },
+    "executionPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["query_count", "page_count", "request_limit", "record_limit", "duration_class", "requested_stages", "authorized_stages"],
+      "properties": {
+        "query_count": {"type": "integer", "minimum": 0},
+        "page_count": {"type": "integer", "minimum": 0},
+        "request_limit": {"type": "integer", "minimum": 0},
+        "record_limit": {"type": "integer", "minimum": 0},
+        "duration_class": {"type": "string", "enum": ["short", "medium", "long"]},
+        "requested_stages": {"type": "array", "items": {"type": "string", "enum": ["finder", "reader", "citation", "downloader"]}, "uniqueItems": true},
+        "authorized_stages": {"type": "array", "items": {"const": "finder"}, "uniqueItems": true}
+      }
     },
     "conceptGroup": {
       "type": "object",
@@ -209,9 +298,10 @@
     "confirmation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "protocol_hash"],
+      "required": ["kind", "choice", "protocol_hash"],
       "properties": {
-        "kind": {"type": "string", "enum": ["implicit-quick", "explicit"]},
+        "kind": {"const": "explicit"},
+        "choice": {"type": "string", "enum": ["defaults", "resolved"]},
         "protocol_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     }

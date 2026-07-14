@@ -98,6 +98,9 @@ class TrackerTests(unittest.TestCase):
                 {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True}
             ],
         })
+        protocol = PROTOCOL_MODULE.confirm_protocol(
+            protocol, choice="defaults", kind="explicit"
+        )
         PROTOCOL_MODULE.save_protocol(path, protocol, require_runnable=True)
         return path
 

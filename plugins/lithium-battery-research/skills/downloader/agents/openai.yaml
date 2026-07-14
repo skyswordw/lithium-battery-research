@@ -1,4 +1,4 @@
 interface:
   display_name: "Lithium Battery Downloader"
   short_description: "Acquire and verify lawful battery-paper full texts"
-  default_prompt: "Use $downloader to acquire lawful OA PDFs, prepare manual access tasks, and verify imported full texts."
+  default_prompt: "Use $downloader to plan and confirm lawful PDF retrieval, try approved no-credential institution-network access when permitted, and verify every full text."

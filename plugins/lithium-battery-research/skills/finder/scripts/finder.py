@@ -47,6 +47,11 @@ except ImportError:
     import citation_expansion
     import review_html
 
+shared_directory = str(Path(__file__).resolve().parents[3] / "shared")
+if shared_directory not in sys.path:
+    sys.path.insert(0, shared_directory)
+import workflow_consent
+
 
 INTERNAL_FIELDS = [
     "record_id", "title", "doi", "authors", "first_author", "journal",
@@ -1109,11 +1114,31 @@ def write_outputs(output_dir: Path, records: list[dict[str, str]], errors: list[
 
 def pdf_identity_status(data: bytes, record: Mapping[str, str]) -> str:
     sample = data.lower()
-    doi = record.get("doi", "").encode("utf-8").lower()
-    title_words = [w.encode("utf-8") for w in re.findall(r"[A-Za-z0-9]{5,}", record.get("title", ""))[:5]]
-    if doi and doi in sample:
+    front_sample = data[:750_000].lower()
+    sample_text = sample.decode("latin-1", errors="ignore")
+    front_text = front_sample.decode("latin-1", errors="ignore")
+    expected_doi = normalize_doi(record.get("doi", ""))
+    found_dois = {
+        normalize_doi(match)
+        for match in DOI_RE.findall(sample_text)
+    }
+    found_dois.discard("")
+    front_dois = {
+        normalize_doi(match)
+        for match in DOI_RE.findall(front_text)
+    }
+    front_dois.discard("")
+    title_words = [
+        word.encode("utf-8").lower()
+        for word in re.findall(r"[A-Za-z0-9]{5,}", record.get("title", ""))[:5]
+    ]
+    title_verified = bool(title_words) and sum(
+        word in front_sample for word in title_words
+    ) >= min(3, len(title_words))
+    other_dois = found_dois - ({expected_doi} if expected_doi else set())
+    if expected_doi and expected_doi in front_dois and (not other_dois or title_verified):
         return "verified-doi"
-    if title_words and sum(word.lower() in sample for word in title_words) >= min(3, len(title_words)):
+    if title_verified:
         return "verified-title"
     return "needs-human-check"
 
@@ -1163,17 +1188,17 @@ def download_records(ledger_path: Path, output_dir: Path, min_bytes: int = 1024,
                 raise ValueError(f"PDF is too small ({len(data)} bytes)")
             if not data.startswith(b"%PDF-"):
                 raise ValueError("response does not have a PDF signature")
+            identity = pdf_identity_status(data, record)
+            if identity == "needs-human-check":
+                raise ValueError("PDF DOI/title identity could not be verified")
             filename = f"{record['record_id']}.pdf"
             target = papers / filename
             with tempfile.NamedTemporaryFile(dir=papers, delete=False) as tmp:
                 tmp.write(data)
                 tmp_path = Path(tmp.name)
             shutil.move(str(tmp_path), target)
-            identity = pdf_identity_status(data, record)
             record["full_text_path"] = str(target.relative_to(output_dir))
-            record["full_text_status"] = "downloaded-validated" if identity != "needs-human-check" else "downloaded-needs-identity-check"
-            if identity == "needs-human-check":
-                record["human_check"] = append_note(record["human_check"], "Confirm downloaded PDF DOI/title")
+            record["full_text_status"] = "downloaded-validated"
         except Exception as exc:
             record["full_text_status"] = "download-failed"
             record["source_errors"] = append_note(record["source_errors"], str(exc))
@@ -1217,8 +1242,9 @@ def write_run_context(
     feedback = [
         "# Tryout feedback", "", "Choose a next step:", "",
         "1. Continue gap-filling with expanded keywords and citation links.",
-        "2. Keep only experimental studies.",
-        "3. Acquire and read the selected full texts.", "",
+        "2. Acquire the selected full texts.",
+        "3. Begin full-paper reading.", "",
+        "Each next stage requires a separate researcher-approved handoff.", "",
         "- Were relevant papers missed?", "- Were irrelevant papers included?",
         "- Which records need metadata or access correction?",
     ]
@@ -1286,6 +1312,29 @@ def apply_protocol_topic_policy(
             screening_reason="Missing required topic group(s): " + "; ".join(missing),
         )
         return record
+    criteria_text = " ".join(protocol_document.get("exclusion_criteria", [])).casefold()
+    adjacent_terms: list[str] = []
+    if "material modification" in criteria_text:
+        adjacent_terms.extend(("material modification", "electrolyte modification", "electrode modification"))
+    if "insulation" in criteria_text or "heat retention" in criteria_text:
+        adjacent_terms.extend(("thermal insulation", "heat retention", "insulation"))
+    if "charging strategy" in criteria_text:
+        adjacent_terms.extend(("charging strategy", "charging protocol", "low-temperature charging"))
+    active_heating = any(
+        _contains_topic_term(text, term)
+        for term in ("battery heating", "internal heating", "external heating", "hybrid heating", "preheating")
+    )
+    matched_adjacent = sorted({
+        term for term in adjacent_terms if _contains_topic_term(text, term)
+    })
+    if matched_adjacent and not active_heating:
+        record.update(
+            screening_decision="exclude",
+            reason_code="adjacent-strategy-only",
+            screening_reason="Matched an excluded adjacent strategy without active heating evidence: "
+            + "; ".join(matched_adjacent),
+        )
+        return record
     excluded = []
     for group in concepts.get("exclude", []):
         terms = [normalize_space(term) for term in group.get("terms", []) if normalize_space(term)]
@@ -1318,6 +1367,14 @@ def _input_document(path: Path) -> dict[str, Any]:
     return value
 
 
+def _answers_document(path: Path) -> dict[str, Any]:
+    value = _input_document(path)
+    answers = value.get("answers", value)
+    if not isinstance(answers, dict):
+        raise SystemExit("answers JSON must contain an object keyed by scope question id")
+    return answers
+
+
 def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, Any]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     scope_fields = (
@@ -1328,7 +1385,6 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         "# Finder intake", "", f"- Mode: {protocol_document['mode']}",
         f"- Workflow: {protocol_document['workflow']}",
         f"- Research question: {protocol_document['research_question']}",
-        f"- Protocol: {protocol_document['protocol_id']} ({protocol_document['status']})",
     ]
     for field in scope_fields:
         values = protocol_document.get(field) or []
@@ -1337,6 +1393,48 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         [
             f"- Assumptions: {'; '.join(protocol_document.get('assumptions') or []) or 'none'}",
             f"- Unresolved questions: {'; '.join(protocol_document.get('unresolved_questions') or []) or 'none'}",
+        ]
+    )
+    scope = protocol_document.get("scope_review") or {}
+    questions = scope.get("questions") or []
+    intake.extend(["", "## Scope draft", ""])
+    if questions:
+        for item in questions:
+            choices = "; ".join(
+                f"{option['label']} ({option['value']})" for option in item.get("options", [])
+            )
+            default = ", ".join(item.get("default", []))
+            answer = ", ".join(item.get("answer", [])) or "not answered"
+            intake.extend(
+                [
+                    f"### {item['prompt']}",
+                    "",
+                    f"- Choices: {choices}",
+                    f"- Proposed default: {default}",
+                    f"- Current answer: {answer}",
+                    "",
+                ]
+            )
+        intake.extend(
+            [
+                "Choose one next step:",
+                "",
+                "1. Accept the proposed defaults for a quick orientation search.",
+                "2. Revise the research boundary before searching.",
+            ]
+        )
+    else:
+        intake.append("The supplied boundary is ready for confirmation.")
+    execution = protocol_document.get("execution_plan") or {}
+    intake.extend(
+        [
+            "",
+            "## Expected effort",
+            "",
+            f"- Duration class: {execution.get('duration_class', 'unknown')}",
+            f"- Queries: {execution.get('query_count', 0)}",
+            f"- Network requests: up to {execution.get('request_limit', 0)} request units",
+            f"- Record limit: {execution.get('record_limit', 0)}",
         ]
     )
     plan = ["# Search plan", "", f"Protocol: `{protocol_document['protocol_id']}`", "", "## Compiled queries", ""]
@@ -1363,16 +1461,49 @@ def create_protocol_plan(args: argparse.Namespace) -> int:
         existing = search_protocol.load_protocol(protocol_path)
         if existing["protocol_id"] != protocol_document["protocol_id"]:
             raise SystemExit("output directory already contains a different protocol; use a new directory")
+        state_path = _run_state_path(args.output_dir)
+        if state_path.exists() and run_state.load_run_state(state_path).get("state") != "draft":
+            raise SystemExit("output directory already contains a started run; plan in a new directory")
     search_protocol.save_protocol(protocol_path, protocol_document)
-    initial = "confirmed" if protocol_document["status"] == "confirmed" else "draft"
     state = run_state.create_run_state(
         protocol_document["protocol_id"],
         search_protocol.canonical_protocol_hash(protocol_document),
-        initial_state=initial,
+        initial_state="draft",
     )
     run_state.save_run_state(_run_state_path(args.output_dir), state)
     _write_protocol_summary(args.output_dir, protocol_document)
-    print(json.dumps({"protocol_id": protocol_document["protocol_id"], "status": protocol_document["status"], "output_dir": str(args.output_dir)}))
+    print(json.dumps({
+        "protocol_id": protocol_document["protocol_id"],
+        "status": protocol_document["status"],
+        "scope_state": protocol_document["scope_review"]["state"],
+        "question_count": len(protocol_document["scope_review"]["questions"]),
+        "execution_plan": protocol_document["execution_plan"],
+        "output_dir": str(args.output_dir),
+    }))
+    return 0
+
+
+def revise_protocol_plan(args: argparse.Namespace) -> int:
+    path = _protocol_path(args.output_dir)
+    protocol_document = search_protocol.load_protocol(path)
+    answers = _answers_document(args.answers)
+    protocol_document = search_protocol.revise_protocol(protocol_document, answers)
+    search_protocol.save_protocol(path, protocol_document)
+    state = run_state.create_run_state(
+        protocol_document["protocol_id"],
+        search_protocol.canonical_protocol_hash(protocol_document),
+        initial_state="draft",
+    )
+    run_state.save_run_state(_run_state_path(args.output_dir), state)
+    _write_protocol_summary(args.output_dir, protocol_document)
+    print(json.dumps({
+        "protocol_id": protocol_document["protocol_id"],
+        "status": "draft",
+        "scope_state": protocol_document["scope_review"]["state"],
+        "remaining_questions": sum(
+            item["status"] == "open" for item in protocol_document["scope_review"]["questions"]
+        ),
+    }))
     return 0
 
 
@@ -1380,21 +1511,43 @@ def confirm_protocol_plan(args: argparse.Namespace) -> int:
     path = _protocol_path(args.output_dir)
     protocol_document = search_protocol.load_protocol(path)
     if protocol_document["status"] != "confirmed":
-        protocol_document = search_protocol.confirm_protocol(protocol_document, kind="explicit")
-        search_protocol.save_protocol(path, protocol_document, require_runnable=True)
-    state_path = _run_state_path(args.output_dir)
-    if state_path.exists():
-        state = run_state.load_run_state(state_path)
-        state = run_state.transition_run_state(state, "confirmed", reason="protocol explicitly confirmed")
-    else:
-        state = run_state.create_run_state(
-            protocol_document["protocol_id"],
-            search_protocol.canonical_protocol_hash(protocol_document),
-            initial_state="confirmed",
+        protocol_document = search_protocol.confirm_protocol(
+            protocol_document, choice=args.choice, kind="explicit"
         )
+        search_protocol.save_protocol(path, protocol_document, require_runnable=True)
+    elif protocol_document.get("confirmation", {}).get("choice") != args.choice:
+        raise SystemExit("protocol is already confirmed with a different choice")
+    state_path = _run_state_path(args.output_dir)
+    state = run_state.create_run_state(
+        protocol_document["protocol_id"],
+        search_protocol.canonical_protocol_hash(protocol_document),
+        initial_state="confirmed",
+    )
     run_state.save_run_state(state_path, state)
     _write_protocol_summary(args.output_dir, protocol_document)
-    print(json.dumps({"protocol_id": protocol_document["protocol_id"], "status": "confirmed"}))
+    print(json.dumps({
+        "protocol_id": protocol_document["protocol_id"],
+        "status": "confirmed",
+        "choice": protocol_document["confirmation"].get("choice"),
+        "authorized_stages": protocol_document["execution_plan"]["authorized_stages"],
+    }))
+    return 0
+
+
+def handoff_protocol_plan(args: argparse.Namespace) -> int:
+    stages = [stage.strip() for stage in args.stages.split(",") if stage.strip()]
+    try:
+        path = workflow_consent.write_consent(
+            args.output_dir, stages, allow_incomplete=args.allow_incomplete
+        )
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except workflow_consent.ConsentError as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps({
+        "workflow_consent": str(path),
+        "approved_stages": document["approved_stages"],
+        "completion_state": document["completion_state"],
+    }))
     return 0
 
 
@@ -1430,8 +1583,21 @@ def _legacy_protocol(
         "warning_profile": str(args.warning_profile),
     }
     protocol_document = search_protocol.normalize_intake(intake, base_dir=Path.cwd())
-    if intake["mode"] == "systematic":
-        protocol_document = search_protocol.confirm_protocol(protocol_document, kind="explicit")
+    if args.confirm_scope:
+        if intake["mode"] == "systematic":
+            defaults = {
+                item["id"]: item["default"]
+                for item in protocol_document["scope_review"]["questions"]
+            }
+            if defaults:
+                protocol_document = search_protocol.revise_protocol(protocol_document, defaults)
+            protocol_document = search_protocol.confirm_protocol(
+                protocol_document, choice="resolved", kind="explicit"
+            )
+        else:
+            protocol_document = search_protocol.confirm_protocol(
+                protocol_document, choice="defaults", kind="explicit"
+            )
     return protocol_document
 
 
@@ -1665,7 +1831,7 @@ def write_reproducibility_artifacts(
         "journal_pool_mode": "strict-only" if strict_only else "strict-and-supplement",
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.3",
+        "code_version": "finder-v0.3.1",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),
@@ -1759,7 +1925,10 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
     v03 = protocol_path.exists() or state_path.exists()
     if v03:
         expected.update({PROTOCOL_FILENAME, run_state.RUN_STATE_FILENAME})
-    optional = {"checkpoints", "09-candidate-review.html", REVIEW_DECISIONS_FILENAME}
+    optional = {
+        "checkpoints", "09-candidate-review.html", REVIEW_DECISIONS_FILENAME,
+        workflow_consent.CONSENT_FILENAME,
+    }
     missing = sorted(name for name in expected if not (output_dir / name).exists())
     extra = sorted(path.name for path in output_dir.iterdir() if path.name not in expected | optional) if output_dir.exists() else []
     ledger_path = output_dir / "02-paper-ledger.csv"
@@ -1799,11 +1968,15 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    plan = sub.add_parser("plan", help="Normalize an intake into Search Protocol 1.0")
+    plan = sub.add_parser("plan", help="Normalize an intake into a draft Search Protocol 1.1")
     plan.add_argument("--intake", type=Path, required=True)
     plan.add_argument("--output-dir", type=Path, required=True)
-    confirm = sub.add_parser("confirm", help="Explicitly confirm a systematic Search Protocol")
+    revise = sub.add_parser("revise", help="Apply structured answers to declared scope questions")
+    revise.add_argument("--output-dir", type=Path, required=True)
+    revise.add_argument("--answers", type=Path, required=True)
+    confirm = sub.add_parser("confirm", help="Confirm the current Search Protocol scope and cost")
     confirm.add_argument("--output-dir", type=Path, required=True)
+    confirm.add_argument("--choice", choices=search_protocol.CONFIRMATION_CHOICES, required=True)
     run = sub.add_parser("run", help="Run search/import, screening, deduplication, and OA acquisition")
     run.add_argument("--mode", choices=("quick", "systematic"))
     run.add_argument("--query", action="append")
@@ -1847,6 +2020,10 @@ def build_parser() -> argparse.ArgumentParser:
     review = sub.add_parser("review", help="Generate review HTML or apply review decisions")
     review.add_argument("--output-dir", type=Path, required=True)
     review.add_argument("--apply", type=Path)
+    handoff = sub.add_parser("handoff", help="Approve selected downstream Skills for this Finder ledger")
+    handoff.add_argument("--output-dir", type=Path, required=True)
+    handoff.add_argument("--stages", required=True, help="Comma-separated reader,citation,downloader stages")
+    handoff.add_argument("--allow-incomplete", action="store_true")
     validate = sub.add_parser("validate", help="Validate the complete Finder output contract")
     validate.add_argument("--output-dir", type=Path, required=True)
     validate.add_argument("--report", type=Path)
@@ -2277,8 +2454,12 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "plan":
         return create_protocol_plan(args)
+    if args.command == "revise":
+        return revise_protocol_plan(args)
     if args.command == "confirm":
         return confirm_protocol_plan(args)
+    if args.command == "handoff":
+        return handoff_protocol_plan(args)
     if args.command == "review":
         return _review_command(args)
     if args.command == "validate":
@@ -2307,6 +2488,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"({', '.join(overrides)}); create a new protocol"
             )
         protocol_document = search_protocol.load_protocol(protocol_path, require_runnable=True)
+        if protocol_document.get("protocol_version") == search_protocol.LEGACY_PROTOCOL_VERSION:
+            state = run_state.load_run_state(_run_state_path(args.output_dir))
+            if original_command != "resume" or state.get("state") in {"draft", "confirmed"}:
+                raise SystemExit(
+                    "Search Protocol 1.0 may only resume a run that already started; "
+                    "create and confirm a Search Protocol 1.1 draft for new retrieval"
+                )
         _configure_protocol_run(args, protocol_document)
         verify_protocol_dependencies(
             protocol_document, args.output_dir, args.journal_profile, args.warning_profile
@@ -2328,8 +2516,24 @@ def main(argv: list[str] | None = None) -> int:
         if args.mode == "systematic" and not args.confirm_scope:
             raise SystemExit("systematic mode requires --confirm-scope after confirming the research boundary")
         protocol_document = _legacy_protocol(args, queries, input_paths)
-        search_protocol.save_protocol(protocol_path, protocol_document, require_runnable=True)
+        search_protocol.save_protocol(
+            protocol_path, protocol_document, require_runnable=protocol_document["status"] == "confirmed"
+        )
         _write_protocol_summary(args.output_dir, protocol_document)
+        if protocol_document["status"] != "confirmed":
+            state = run_state.create_run_state(
+                protocol_document["protocol_id"],
+                search_protocol.canonical_protocol_hash(protocol_document),
+                initial_state="draft",
+            )
+            run_state.save_run_state(_run_state_path(args.output_dir), state)
+            print(json.dumps({
+                "protocol_id": protocol_document["protocol_id"],
+                "status": "draft",
+                "deprecated_cli": True,
+                "message": "Review the scope draft, then confirm it before retrieval.",
+            }))
+            return 0
     _start_run_state(args.output_dir, protocol_document)
     try:
         return _execute_run(args, protocol_document, legacy_invocation=legacy_invocation)

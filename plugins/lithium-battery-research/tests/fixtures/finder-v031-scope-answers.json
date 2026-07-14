@@ -1,0 +1,22 @@
+{
+  "answers": {
+    "system-level": [
+      "pack"
+    ],
+    "heating-route": [
+      "internal-heating"
+    ],
+    "exclude-adjacent": [
+      "material-modification",
+      "insulation-only",
+      "charging-only"
+    ],
+    "priority-outcomes": [
+      "heating-rate",
+      "energy-consumption"
+    ],
+    "experimental-evidence": [
+      "experimental-required"
+    ]
+  }
+}

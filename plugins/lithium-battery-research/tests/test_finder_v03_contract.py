@@ -49,7 +49,7 @@ def top_level_help() -> str:
 class FinderV03RouterContractTests(unittest.TestCase):
     def test_manifest_declares_core_and_on_demand_workflows(self) -> None:
         text = MANIFEST.read_text(encoding="utf-8")
-        self.assertRegex(text, r"(?m)^version:\s*0\.3\.0\s*$")
+        self.assertRegex(text, r"(?m)^version:\s*0\.3\.1\s*$")
         for path in (
             "references/core/protocol-and-gates.md",
             "references/core/tools-and-operations.md",
@@ -97,6 +97,10 @@ class FinderV03RouterContractTests(unittest.TestCase):
             "policy_versions",
             "assumptions",
             "unresolved_questions",
+            "scope_review",
+            "execution_plan",
+            "date_range",
+            "requested_downstream_stages",
             "confirmation",
         }
         self.assertTrue(expected.issubset(properties), sorted(expected - set(properties)))
@@ -123,14 +127,25 @@ class FinderV03RouterContractTests(unittest.TestCase):
         help_text = top_level_help()
         if not re.search(r"\bplan\b", help_text):
             self.skipTest("Finder v0.3 CLI integration has not been merged")
-        for command in ("plan", "confirm", "run", "resume", "review", "validate"):
+        for command in (
+            "plan",
+            "revise",
+            "confirm",
+            "run",
+            "resume",
+            "review",
+            "handoff",
+            "validate",
+        ):
             self.assertRegex(help_text, rf"\b{command}\b")
         option_contract = {
             "plan": ("--intake", "--output-dir"),
-            "confirm": ("--output-dir",),
+            "revise": ("--output-dir", "--answers"),
+            "confirm": ("--output-dir", "--choice"),
             "run": ("--output-dir",),
             "resume": ("--output-dir",),
             "review": ("--output-dir", "--apply"),
+            "handoff": ("--output-dir", "--stages"),
             "validate": ("--output-dir", "--completion"),
         }
         for command, options in option_contract.items():
@@ -171,7 +186,7 @@ socket.create_connection = blocked
         )
         return environment, marker
 
-    def test_quick_plan_is_confirmed_and_byte_stable(self) -> None:
+    def test_quick_plan_is_draft_then_explicitly_confirmed_and_byte_stable(self) -> None:
         intake = FIXTURES / "finder-v03-quick-intake.json"
         with tempfile.TemporaryDirectory(prefix="finder-v03-quick-plan-") as directory:
             root = Path(directory)
@@ -184,10 +199,10 @@ socket.create_connection = blocked
                 self.assertTrue(path.is_file())
                 protocols.append(path)
             first = json.loads(protocols[0].read_text(encoding="utf-8"))
-            self.assertEqual("1.0", first["protocol_version"])
+            self.assertEqual("1.1", first["protocol_version"])
             self.assertRegex(first["protocol_id"], r"^sp1-[0-9a-f]{20}$")
-            self.assertEqual("confirmed", first["status"])
-            self.assertEqual("implicit-quick", first["confirmation"]["kind"])
+            self.assertEqual("draft", first["status"])
+            self.assertIsNone(first["confirmation"])
             self.assertTrue(first["assumptions"])
             self.assertTrue(first["unresolved_questions"])
             self.assertEqual(
@@ -198,6 +213,21 @@ socket.create_connection = blocked
                 first["compiled_queries"],
             )
             self.assertNotIn("review", " ".join(first["compiled_queries"]).casefold())
+            self.assertEqual(protocols[0].read_bytes(), protocols[1].read_bytes())
+
+            for output in (root / "first", root / "second"):
+                confirmed = run_cli(
+                    "confirm",
+                    "--output-dir",
+                    str(output),
+                    "--choice",
+                    "defaults",
+                )
+                self.assertEqual(0, confirmed.returncode, confirmed.stderr or confirmed.stdout)
+            first_confirmed = json.loads(protocols[0].read_text(encoding="utf-8"))
+            self.assertEqual("confirmed", first_confirmed["status"])
+            self.assertEqual("explicit", first_confirmed["confirmation"]["kind"])
+            self.assertEqual("defaults", first_confirmed["confirmation"]["choice"])
             self.assertEqual(protocols[0].read_bytes(), protocols[1].read_bytes())
 
     def test_unresolved_systematic_protocol_cannot_confirm_or_search(self) -> None:
@@ -213,7 +243,9 @@ socket.create_connection = blocked
             self.assertIsNone(protocol["confirmation"])
             self.assertTrue(protocol["unresolved_questions"])
 
-            confirmed = run_cli("confirm", "--output-dir", str(output))
+            confirmed = run_cli(
+                "confirm", "--output-dir", str(output), "--choice", "resolved"
+            )
             self.assertNotEqual(0, confirmed.returncode)
             self.assertRegex((confirmed.stderr + confirmed.stdout).casefold(), r"unresolved|confirm")
 
@@ -237,7 +269,9 @@ socket.create_connection = blocked
             output = root / "output"
             planned = run_cli("plan", "--intake", str(intake), "--output-dir", str(output))
             self.assertEqual(0, planned.returncode, planned.stderr or planned.stdout)
-            confirmed = run_cli("confirm", "--output-dir", str(output))
+            confirmed = run_cli(
+                "confirm", "--output-dir", str(output), "--choice", "resolved"
+            )
             self.assertEqual(0, confirmed.returncode, confirmed.stderr or confirmed.stdout)
             protocol_path = output / "search-protocol.json"
             protocol = json.loads(protocol_path.read_text(encoding="utf-8"))
@@ -275,6 +309,8 @@ socket.create_connection = blocked
                 "system_levels": ["cell", "pack"],
                 "operating_conditions": ["low temperature"],
                 "interventions": ["battery heating"],
+                "outcomes": ["heating rate", "temperature uniformity"],
+                "evidence_types": ["experimental validation"],
                 "study_designs": ["experimental research"],
                 "inclusion_criteria": ["Research Article"],
                 "exclusion_criteria": ["Review"],
@@ -303,7 +339,9 @@ socket.create_connection = blocked
             )
             planned = run_cli("plan", "--intake", str(intake_path), "--output-dir", str(output))
             self.assertEqual(0, planned.returncode, planned.stderr or planned.stdout)
-            confirmed = run_cli("confirm", "--output-dir", str(output))
+            confirmed = run_cli(
+                "confirm", "--output-dir", str(output), "--choice", "resolved"
+            )
             self.assertEqual(0, confirmed.returncode, confirmed.stderr or confirmed.stdout)
 
             environment, marker = self.guarded_environment(root)
@@ -365,6 +403,7 @@ class FinderV03FrozenCorpusExecutionTests(unittest.TestCase):
             "quick",
             "--query",
             "low-temperature lithium-ion battery heating",
+            "--confirm-scope",
             "--input",
             str(FIXTURES / "finder-v03-import.csv"),
             "--offline-fixture",

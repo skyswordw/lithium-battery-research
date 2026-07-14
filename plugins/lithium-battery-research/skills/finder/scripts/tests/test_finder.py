@@ -51,6 +51,29 @@ class FinderTests(unittest.TestCase):
         finder.apply_year_range(record, 2024, 2025)
         self.assertEqual(record["reason_code"], "warning-list")
 
+    def test_adjacent_strategy_is_excluded_only_without_active_heating(self):
+        protocol = finder.search_protocol.normalize_intake(
+            {"research_question": "low-temperature lithium-ion battery heating"}
+        )
+        charging = finder.default_record()
+        charging.update(
+            title="Low-temperature charging strategy for lithium-ion battery",
+            abstract="A charging protocol is evaluated under low temperature.",
+            screening_decision="include",
+        )
+        result = finder.apply_protocol_topic_policy(charging, protocol)
+        self.assertEqual("exclude", result["screening_decision"])
+        self.assertEqual("adjacent-strategy-only", result["reason_code"])
+
+        heating = finder.default_record()
+        heating.update(
+            title="Internal heating for low-temperature lithium-ion battery charging",
+            abstract="Internal heating supports a charging strategy under low temperature.",
+            screening_decision="include",
+        )
+        result = finder.apply_protocol_topic_policy(heating, protocol)
+        self.assertNotEqual("adjacent-strategy-only", result["reason_code"])
+
     def test_import_formats_dedupe_and_policy(self):
         records = []
         for name in ("records.csv", "records.ris", "records.bib"):
@@ -282,6 +305,37 @@ class FinderTests(unittest.TestCase):
             self.assertEqual(queue[0]["status"], "failed")
             self.assertFalse((root / "out" / "papers" / "paper-bad.pdf").exists())
 
+    def test_target_doi_in_wrong_pdf_references_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row = finder.default_record()
+            row.update(
+                record_id="paper-wrong",
+                title="Target battery heating experiment",
+                doi="10.1234/target",
+                journal="Journal of Battery Research",
+                screening_decision="included",
+                oa_status="open",
+                pdf_url="https://example.test/wrong.pdf",
+            )
+            ledger = root / "input.csv"
+            finder.write_csv(ledger, finder.LEDGER_FIELDS, [row])
+            wrong = (
+                b"%PDF-1.7\n10.9999/unrelated\nUnrelated thermal management paper\n"
+                + b"x" * 2048
+                + b"\nReferences\nhttps://doi.org/10.1234/target\n"
+            )
+
+            def fake_get(url, headers):
+                return 200, {"content-type": "application/pdf"}, wrong
+
+            output, queue = finder.download_records(
+                ledger, root / "out", http_get=fake_get
+            )
+            self.assertEqual("download-failed", output[0]["full_text_status"])
+            self.assertEqual("failed", queue[0]["status"])
+            self.assertFalse((root / "out" / "papers" / "paper-wrong.pdf").exists())
+
     def test_validate_detects_duplicate(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Path(tmp) / "ledger.csv"
@@ -299,7 +353,7 @@ class FinderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "result"
             status = finder.main([
-                "run", "--query", "battery heating", "--offline-fixture", str(FIXTURES / "openalex.json"),
+                "run", "--query", "battery heating", "--confirm-scope", "--offline-fixture", str(FIXTURES / "openalex.json"),
                 "--journal-profile", str(FIXTURES / "journal-pool.csv"),
                 "--warning-profile", str(FIXTURES / "warning-profile.csv"),
                 "--from-year", "2024", "--to-year", "2025", "--skip-download", "--output-dir", str(output),
@@ -320,12 +374,25 @@ class FinderTests(unittest.TestCase):
             self.assertEqual("confirmed", protocol["status"])
             self.assertEqual(protocol["protocol_id"], state["protocol_id"])
 
+    def test_legacy_quick_without_confirmation_only_writes_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "result"
+            status = finder.main([
+                "run", "--query", "low-temperature lithium-ion battery heating",
+                "--output-dir", str(output),
+            ])
+            self.assertEqual(0, status)
+            protocol = json.loads((output / "search-protocol.json").read_text(encoding="utf-8"))
+            self.assertEqual("draft", protocol["status"])
+            self.assertFalse((output / "02-paper-ledger.csv").exists())
+            self.assertFalse((output / "checkpoints").exists())
+
     def test_review_decisions_are_applied_with_protocol_audit(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output = root / "result"
             status = finder.main([
-                "run", "--query", "battery heating",
+                "run", "--query", "battery heating", "--confirm-scope",
                 "--offline-fixture", str(FIXTURES / "openalex.json"),
                 "--journal-profile", str(FIXTURES / "journal-pool.csv"),
                 "--warning-profile", str(FIXTURES / "warning-profile.csv"),

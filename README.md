@@ -4,13 +4,13 @@ A neutral, human-in-the-loop Codex plugin for traceable lithium-battery literatu
 
 This repository is also a Codex marketplace. One installation provides five focused Skills:
 
-- `finder`: plan reproducible quick or confirmed systematic searches, screen topic relevance and publication quality, check seed recall, deduplicate records, and create a versioned paper ledger.
+- `finder`: clarify ambiguous research boundaries, plan reproducible quick or systematic searches, screen topic relevance and publication quality, check seed recall, deduplicate records, and create a versioned paper ledger.
 - `citation`: map manuscript claims to metadata-grounded citation candidates and export RIS, EndNote, or Zotero RDF.
-- `downloader`: acquire and verify lawful OA PDFs, manage auditable manual access tasks, and import researcher-obtained files without retaining sessions or credentials.
+- `downloader`: acquire and verify lawful OA or explicitly authorized institution-network PDFs, manage auditable manual access tasks, and import researcher-obtained files without retaining sessions or credentials.
 - `reader`: read available PDFs with a fixed evidence framework and build claim-linked paper comparisons.
 - `tracker`: maintain incremental literature state and generate weekly or monthly delta reports.
 
-`writing-assistant` remains outside v0.3. The plugin never stores credentials, bypasses paywalls, or attempts to defeat CAPTCHA and anti-automation challenges.
+`writing-assistant` remains outside v0.3.1. The plugin never stores credentials, bypasses paywalls, or attempts to defeat CAPTCHA and anti-automation challenges.
 
 ## Install
 
@@ -24,7 +24,7 @@ Start a new Codex thread after installation so the Skills are loaded.
 ## Example Requests
 
 ```text
-Find Research Articles on low-temperature lithium-ion battery heating from 2021 to 2026.
+Help me clarify the scope before finding Research Articles on low-temperature lithium-ion battery heating from the last five calendar years.
 
 Run a systematic search, confirm the scope first, and explain why any seed paper is missing.
 
@@ -32,7 +32,7 @@ Create a reproducible search protocol for pack-level low-temperature heating exp
 
 Screen this WoS export against the strict journal pool and create a download queue.
 
-Acquire the lawful full texts in this Finder result and prepare manual tasks for the rest.
+After I confirm the Finder handoff, plan lawful full-text acquisition and ask once before trying institution-network direct access.
 
 Read the PDFs in this Finder result and compare their models, evidence, and limitations.
 
@@ -53,7 +53,7 @@ These labels are configuration candidates, not a redistribution of the official 
 - Public discovery: OpenAlex, with optional Semantic Scholar expansion.
 - DOI and metadata cross-checks: Crossref.
 - Imports: CSV, TSV, RIS, BibTeX, WoS, and Scopus exports.
-- Full text: Downloader validates lawful OA PDFs and imported files; institution-only or access-controlled items remain auditable manual tasks.
+- Full text: Downloader validates lawful OA PDFs and, after task-local confirmation, may try standard publisher PDF routes available through the current institution network without credentials. Login, access-challenge, and uncertain-entitlement cases remain auditable manual tasks.
 - No browser credentials, cookies, API keys, or institutional login state are stored by the plugin.
 
 ## Validate
@@ -62,13 +62,13 @@ These labels are configuration candidates, not a redistribution of the official 
 ./scripts/test.sh
 ```
 
-The test suite covers Search Protocol 1.0, Finder schema v2, relevance and quality gates, source retries and protocol-scoped checkpoints, citation expansion, the HTML review page, Downloader, citation exports, Reader evidence gates, Tracker state, release structure, and privacy checks.
+The test suite covers Search Protocol 1.1 and v1.0 compatibility, Finder schema v2, scope and cost gates, source retries and protocol-scoped checkpoints, cross-Skill consent, institution-network download classification, citation exports, Reader evidence gates, Tracker state, release structure, and privacy checks.
 
 ## 中文说明
 
-这是一个面向锂电研究场景的中性 Codex 插件集合，覆盖论文检索整理、引文候选、合法全文获取、全文证据阅读和增量跟踪。Finder 先把研究边界固化为可复现的检索协议，再执行快速检索或确认后的系统检索，并用版本化论文台账记录来源、主题相关性、筛选理由、访问状态和人工复核项。
+这是一个面向锂电研究场景的中性 Codex 插件集合，覆盖论文检索整理、引文候选、合法全文获取、全文证据阅读和增量跟踪。Finder 会先帮助研究人员确认真正影响检索质量的边界，再把范围固化为可复现协议；未经确认不会开始检索，也不会自动串联其他 Skill。
 
-内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 只自动获取合法开放获取全文；需要机构授权或遇到访问控制的论文进入人工任务，不保存账号、Cookie 或访问凭据，也不会绕过验证码和出版社反自动化机制。
+内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 可获取合法开放获取全文，也可在用户对本任务明确授权后尝试校园网或机构网络直接提供的标准 PDF；它不会保存账号、Cookie、Token 或访问凭据，也不会绕过验证码和出版社反自动化机制。
 
 ## License
 

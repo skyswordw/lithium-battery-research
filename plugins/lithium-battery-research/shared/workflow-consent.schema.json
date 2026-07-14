@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/lithium-battery-research/workflow-consent.schema.json",
+  "title": "Finder downstream workflow consent 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "approved_stages",
+    "ledger_sha256",
+    "protocol_id",
+    "protocol_sha256",
+    "completion_state",
+    "allow_incomplete",
+    "consent_sha256"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "approved_stages": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "enum": ["reader", "citation", "downloader"]}
+    },
+    "ledger_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "protocol_id": {"type": "string", "pattern": "^sp1-[0-9a-f]{20}$"},
+    "protocol_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "completion_state": {
+      "type": "string",
+      "enum": ["complete", "complete-with-limitations", "review-required", "incomplete"]
+    },
+    "allow_incomplete": {"type": "boolean"},
+    "consent_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  }
+}

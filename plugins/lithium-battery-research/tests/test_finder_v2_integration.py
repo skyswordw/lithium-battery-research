@@ -93,6 +93,7 @@ class FinderV2IntegrationTests(unittest.TestCase):
                 "quick",
                 "--query",
                 "low-temperature lithium-ion battery heating",
+                "--confirm-scope",
                 "--input",
                 str(self.write_input(root)),
                 "--journal-profile",
@@ -236,6 +237,7 @@ class FinderV2IntegrationTests(unittest.TestCase):
                 output = root / "citation-output"
                 status = finder.main([
                     "run", "--mode", "quick",
+                    "--confirm-scope",
                     "--query", "low-temperature lithium-ion battery heating",
                     "--input", str(self.write_input(root)),
                     "--seed-doi", "10.1000/seed", "--expand-citations",

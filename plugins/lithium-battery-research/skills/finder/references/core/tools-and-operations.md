@@ -4,15 +4,19 @@
 
 | Tool | Purpose |
 |---|---|
-| `scripts/protocol.py` | Normalize Search Protocol 1.0, validate gates, compile queries, and calculate hashes |
+| `scripts/protocol.py` | Normalize/revise Search Protocol 1.1, validate gates, compile queries, and calculate hashes |
 | `scripts/finder.py plan` | Create `search-protocol.json` and the human-readable plan |
-| `scripts/finder.py confirm` | Record an explicit confirmation for the current protocol hash |
+| `scripts/finder.py revise` | Apply structured answers to declared scope questions |
+| `scripts/finder.py confirm` | Accept quick defaults or confirm a resolved boundary and cost |
 | `scripts/finder.py run` | Execute a confirmed protocol |
 | `scripts/finder.py resume` | Resume only checkpoints in the current protocol namespace |
 | `scripts/finder.py review` | Generate or apply anonymous screening decisions |
 | `scripts/finder.py validate` | Check artifacts and optional completion status |
+| `scripts/finder.py handoff` | Write hash-bound consent for separately approved downstream Skills |
 
 Use scripts for contract-sensitive work. Do not reconstruct normalization, query compilation, hash logic, screening, or checkpoint behavior in prose.
+
+`plan`, `revise`, and `confirm` are offline. Do not preflight or contact search endpoints until `run` verifies a current confirmation. Do not run downstream Skills until `handoff` creates valid consent for each named stage.
 
 ## Source Roles
 

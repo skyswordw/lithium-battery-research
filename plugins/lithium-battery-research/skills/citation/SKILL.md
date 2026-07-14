@@ -37,6 +37,8 @@ python3 scripts/citation.py \
 
 Use `--text-file` for a manuscript, repeated `--claim` for prepared claim units, or repeated `--doi` when the references are already known. Add `--from-year` and `--to-year` for date limits. See [script-usage.md](references/script-usage.md) for the full interface and long-text batching guidance.
 
+When Citation follows Finder, use `--finder-dir <finder-output-dir>`. Finder must first create a `workflow-consent.json` that explicitly approves `citation`; the script validates the current protocol, paper-ledger hash, and completion state before any Crossref request. Search confirmation alone never authorizes citation work.
+
 ## Apply The Evidence Gate
 
 - Preserve stable segment IDs such as `S001`.

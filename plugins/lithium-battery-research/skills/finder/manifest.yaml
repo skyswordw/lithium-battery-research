@@ -1,5 +1,5 @@
 name: finder
-version: 0.3.0
+version: 0.3.1
 description: >
   Declarative workflow router for protocol-first lithium-battery literature
   discovery, import screening, and recall checks.
@@ -28,9 +28,11 @@ references:
       path: references/scope-and-routing.md
     - condition: paper ledger, run artifacts, or downstream compatibility
       path: references/output-contract.md
-    - condition: normalize, validate, hash, confirm, or compile Search Protocol 1.0
+    - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.1
       path: scripts/protocol.py
-    - condition: machine-readable Search Protocol 1.0 field contract
+    - condition: machine-readable Search Protocol 1.1 field contract
       path: ../../shared/search-protocol.schema.json
+    - condition: create or validate a downstream workflow handoff
+      path: ../../shared/workflow_consent.py
     - condition: execute or validate a Finder run
       path: scripts/finder.py

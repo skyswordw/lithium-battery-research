@@ -1,12 +1,30 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+
+PLUGIN_DIR = Path(__file__).resolve().parents[3]
+SHARED_DIR = PLUGIN_DIR / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+import workflow_consent
+
+FINDER_PROTOCOL_PATH = PLUGIN_DIR / "skills" / "finder" / "scripts" / "protocol.py"
+FINDER_PROTOCOL_SPEC = importlib.util.spec_from_file_location(
+    "finder_protocol_for_reader_tests", FINDER_PROTOCOL_PATH
+)
+finder_protocol = importlib.util.module_from_spec(FINDER_PROTOCOL_SPEC)
+assert FINDER_PROTOCOL_SPEC and FINDER_PROTOCOL_SPEC.loader
+sys.modules[FINDER_PROTOCOL_SPEC.name] = finder_protocol
+FINDER_PROTOCOL_SPEC.loader.exec_module(finder_protocol)
 
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
@@ -63,6 +81,38 @@ class ReaderCliTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows([{"schema_version": schema_version, **row} for row in rows])
 
+    def authorize_reader(self) -> None:
+        planned = finder_protocol.normalize_intake({
+            "mode": "quick",
+            "workflow": "quick-search",
+            "research_question": "Low-temperature lithium-ion battery heating",
+            "battery_chemistries": ["lithium-ion"],
+            "system_levels": ["cell"],
+            "operating_conditions": ["low temperature"],
+            "interventions": ["internal heating"],
+            "outcomes": ["heating rate"],
+            "evidence_types": ["experimental validation"],
+            "exclusion_criteria": ["Review", "material modification without active heating"],
+            "year_range": {"from": 2020, "to": 2026},
+            "concept_groups": {
+                "required": [
+                    {"name": "battery", "terms": ["lithium-ion battery"]},
+                    {"name": "condition", "terms": ["low temperature"]},
+                ],
+                "optional": [
+                    {"name": "heating", "terms": ["internal heating"]},
+                ],
+                "exclude": [],
+            },
+        })
+        protocol = finder_protocol.confirm_protocol(planned, choice="resolved")
+        finder_protocol.save_protocol(self.finder / "search-protocol.json", protocol)
+        (self.finder / "run-state.json").write_text(
+            json.dumps({"protocol_id": protocol["protocol_id"], "state": "complete"}) + "\n",
+            encoding="utf-8",
+        )
+        workflow_consent.write_consent(self.finder, ["reader"])
+
     def prepare(self, pdf_path: str = "papers/paper.pdf") -> Path:
         self.write_ledger(
             [
@@ -86,6 +136,7 @@ class ReaderCliTests(unittest.TestCase):
                 },
             ]
         )
+        self.authorize_reader()
         self.run_cli("prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output))
         records = list((self.output / "records").glob("*.json"))
         self.assertEqual(1, len(records))
@@ -152,6 +203,7 @@ class ReaderCliTests(unittest.TestCase):
             }],
             schema_version="",
         )
+        self.authorize_reader()
         self.run_cli("prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output))
         self.assertEqual(1, len(list((self.output / "records").glob("*.json"))))
 
@@ -168,10 +220,29 @@ class ReaderCliTests(unittest.TestCase):
             }],
             schema_version="99.0",
         )
+        self.authorize_reader()
         result = self.run_cli(
             "prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output), expected=2
         )
         self.assertIn("unsupported Finder ledger", result.stderr)
+
+    def test_finder_directory_requires_explicit_reader_handoff(self) -> None:
+        self.write_ledger(
+            [{
+                "title": "Consent-gated paper",
+                "doi": "10.1000/consent.1",
+                "journal": "Applied Energy",
+                "year": "2025",
+                "decision": "include",
+                "fulltext_status": "downloaded",
+                "fulltext_path": "papers/paper.pdf",
+            }]
+        )
+        result = self.run_cli(
+            "prepare", "--finder-dir", str(self.finder), "--output-dir", str(self.output), expected=2
+        )
+        self.assertIn("not authorized for Reader", result.stderr)
+        self.assertFalse(self.output.exists())
 
     def test_missing_pdf_is_blocked_and_fails_final_validation(self) -> None:
         record_path = self.prepare("papers/missing.pdf")

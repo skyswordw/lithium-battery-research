@@ -1,4 +1,4 @@
-"""Deterministic Search Protocol 1.0 helpers for Finder.
+"""Deterministic Search Protocol 1.1 helpers for Finder.
 
 The language model proposes an intake. This module owns normalization, query
 compilation, protocol identity, confirmation, and execution gates so those
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import date
 import hashlib
 import json
 from pathlib import Path
@@ -17,7 +18,8 @@ import tempfile
 from typing import Any, Iterable, Mapping, Sequence
 
 
-PROTOCOL_VERSION = "1.0"
+PROTOCOL_VERSION = "1.1"
+LEGACY_PROTOCOL_VERSION = "1.0"
 PROTOCOL_ID_PREFIX = "sp1-"
 PROTOCOL_STATUSES = ("draft", "confirmed")
 MODES = ("quick", "systematic", "import")
@@ -31,7 +33,10 @@ JOURNAL_POOL_MODES = ("strict-and-supplement", "strict-only")
 RANKING_MODES = ("relevance", "latest", "citations", "composite", "seed-similarity")
 SOURCE_TIERS = ("T1", "T2", "T3", "manual")
 SOURCE_ROLES = ("primary", "verification", "fallback", "import", "manual-access")
-CONFIRMATION_KINDS = ("implicit-quick", "explicit")
+CONFIRMATION_KINDS = ("explicit",)
+CONFIRMATION_CHOICES = ("defaults", "resolved")
+SCOPE_STATES = ("needs-review", "ready", "defaults-accepted", "resolved")
+DOWNSTREAM_STAGES = ("reader", "citation", "downloader")
 
 IDENTITY_EXCLUDED_FIELDS = frozenset({"protocol_id", "status", "confirmation"})
 SCIENTIFIC_LIST_FIELDS = (
@@ -47,6 +52,91 @@ SCIENTIFIC_LIST_FIELDS = (
     "exclusion_criteria",
     "assumptions",
     "unresolved_questions",
+)
+
+LOW_TEMPERATURE_MARKERS = (
+    "low temperature", "low-temperature", "cold", "subzero", "sub-zero", "低温",
+)
+HEATING_MARKERS = ("heating", "preheating", "heat", "加热", "预热")
+FIVE_YEAR_MARKERS = ("近五年", "最近五年", "过去五年", "last five years", "past five years")
+
+SCOPE_QUESTION_DEFINITIONS: tuple[dict[str, Any], ...] = (
+    {
+        "id": "system-level",
+        "field": "system_levels",
+        "prompt": "Which physical levels should the search cover?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "cell", "label": "Cell"},
+            {"value": "module", "label": "Module"},
+            {"value": "pack", "label": "Battery pack"},
+        ],
+        "default": ["cell", "module", "pack"],
+        "risk_code": "system-boundary-noise",
+        "risk": "A broad level boundary improves recall but may mix laboratory cell and pack-level evidence.",
+    },
+    {
+        "id": "heating-route",
+        "field": "interventions",
+        "prompt": "Which heating routes should be included?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "internal-heating", "label": "Internal heating"},
+            {"value": "external-heating", "label": "External heating"},
+            {"value": "hybrid-heating", "label": "Hybrid heating"},
+        ],
+        "default": ["internal-heating", "external-heating", "hybrid-heating"],
+        "risk_code": "route-boundary-noise",
+        "risk": "Keeping every heating route increases coverage and the number of adjacent technologies to screen.",
+    },
+    {
+        "id": "exclude-adjacent",
+        "field": "exclusion_criteria",
+        "prompt": "Which adjacent low-temperature strategies should be excluded?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "material-modification", "label": "Material modification only"},
+            {"value": "insulation-only", "label": "Insulation or heat retention only"},
+            {"value": "charging-only", "label": "Low-temperature charging strategy only"},
+        ],
+        "default": ["material-modification", "insulation-only", "charging-only"],
+        "risk_code": "adjacent-strategy-noise",
+        "risk": "Unresolved adjacent strategies can add papers that do not evaluate active battery heating.",
+    },
+    {
+        "id": "priority-outcomes",
+        "field": "outcomes",
+        "prompt": "Which outcomes should be prioritized?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "heating-rate", "label": "Heating rate"},
+            {"value": "energy-consumption", "label": "Energy consumption"},
+            {"value": "temperature-uniformity", "label": "Temperature uniformity"},
+            {"value": "safety", "label": "Safety"},
+            {"value": "lithium-plating", "label": "Lithium plating"},
+            {"value": "lifetime", "label": "Lifetime"},
+        ],
+        "default": [
+            "heating-rate", "energy-consumption", "temperature-uniformity",
+            "safety", "lithium-plating", "lifetime",
+        ],
+        "risk_code": "outcome-priority-noise",
+        "risk": "A broad outcome set may retain studies that answer different engineering objectives.",
+    },
+    {
+        "id": "experimental-evidence",
+        "field": "evidence_types",
+        "prompt": "How should experimental validation affect inclusion?",
+        "selection_mode": "single",
+        "options": [
+            {"value": "experimental-required", "label": "Require experimental validation"},
+            {"value": "experimental-preferred", "label": "Keep models but prioritize experiments"},
+            {"value": "model-and-experiment", "label": "Treat modeling and experiments equally"},
+        ],
+        "default": ["experimental-preferred"],
+        "risk_code": "evidence-mix",
+        "risk": "Allowing modeling studies improves technical coverage but does not guarantee experimental validation.",
+    },
 )
 
 
@@ -248,7 +338,7 @@ def resolve_input_files(
 ) -> tuple[Path, ...]:
     """Return canonical protocol input paths and optionally verify identity.
 
-    Search Protocol 1.0 persists canonical absolute local paths. This helper is
+    Search Protocol persists canonical absolute local paths. This helper is
     the only execution boundary Finder needs: it is independent of the current
     working directory and output directory and detects a file changed after
     protocol confirmation.
@@ -321,7 +411,7 @@ def _normalize_year_range(value: Any) -> dict[str, int | None]:
 
 def _normalize_pagination(value: Any, mode: str) -> dict[str, int]:
     value = value if isinstance(value, Mapping) else {}
-    defaults = {"limit": 50, "per_page": 50, "max_pages": 1}
+    defaults = {"limit": 100, "per_page": 100, "max_pages": 1}
     if mode == "systematic":
         defaults = {"limit": 500, "per_page": 100, "max_pages": 5}
     result: dict[str, int] = {}
@@ -345,14 +435,224 @@ def _normalize_stopping(value: Any, mode: str) -> dict[str, Any]:
     return {"rule": rule, "max_stagnant_rounds": max_stagnant_rounds}
 
 
+def _is_low_temperature_heating(question: str) -> bool:
+    text = question.casefold()
+    return any(marker in text for marker in LOW_TEMPERATURE_MARKERS) and any(
+        marker in text for marker in HEATING_MARKERS
+    )
+
+
+def _question_defaults(question_id: str) -> list[str]:
+    definition = next(item for item in SCOPE_QUESTION_DEFINITIONS if item["id"] == question_id)
+    return list(definition["default"])
+
+
+def _values_for_question(question_id: str, values: Sequence[str]) -> dict[str, list[str]]:
+    value_set = set(values)
+    if question_id == "system-level":
+        return {"system_levels": list(values)}
+    if question_id == "heating-route":
+        labels = {
+            "internal-heating": "internal heating",
+            "external-heating": "external heating",
+            "hybrid-heating": "hybrid heating",
+        }
+        return {"interventions": [labels[value] for value in values]}
+    if question_id == "exclude-adjacent":
+        labels = {
+            "material-modification": "material modification without active heating",
+            "insulation-only": "insulation or heat retention without active heating",
+            "charging-only": "low-temperature charging strategy without active heating",
+        }
+        return {"exclusion_criteria": [labels[value] for value in values]}
+    if question_id == "priority-outcomes":
+        labels = {
+            "heating-rate": "heating rate",
+            "energy-consumption": "energy consumption",
+            "temperature-uniformity": "temperature uniformity",
+            "safety": "safety",
+            "lithium-plating": "lithium plating",
+            "lifetime": "lifetime",
+        }
+        return {"outcomes": [labels[value] for value in values]}
+    if question_id == "experimental-evidence":
+        if "experimental-required" in value_set:
+            return {
+                "evidence_types": ["experimental validation"],
+                "study_designs": ["experimental research"],
+            }
+        if "experimental-preferred" in value_set:
+            return {
+                "evidence_types": ["experiment", "modeling"],
+                "study_designs": ["experimental research", "modeling research"],
+            }
+        return {
+            "evidence_types": ["experiment", "modeling"],
+            "study_designs": ["experimental research", "modeling research"],
+        }
+    raise ProtocolError(f"unknown scope question: {question_id}")
+
+
+def _relative_date_range(
+    intake: Mapping[str, Any], question: str, year_range: Mapping[str, int | None]
+) -> tuple[dict[str, Any], dict[str, int | None], list[str]]:
+    reference_raw = _clean_text(intake.get("reference_date"))
+    try:
+        reference = date.fromisoformat(reference_raw) if reference_raw else date.today()
+    except ValueError as exc:
+        raise ProtocolError("reference_date must use YYYY-MM-DD") from exc
+    years = dict(year_range)
+    assumptions: list[str] = []
+    relative = any(marker in question.casefold() for marker in FIVE_YEAR_MARKERS)
+    if relative and years.get("from") is None and years.get("to") is None:
+        years = {"from": reference.year - 4, "to": reference.year}
+        assumptions.append(
+            f"Interpreted five years as calendar years {reference.year - 4}-{reference.year}."
+        )
+    start_year = years.get("from")
+    end_year = years.get("to")
+    start = f"{start_year:04d}-01-01" if isinstance(start_year, int) else None
+    end = f"{end_year:04d}-12-31" if isinstance(end_year, int) else None
+    interpretation = "No date boundary specified."
+    if start and end:
+        interpretation = f"Calendar-year range {start_year}-{end_year}."
+        if end_year == reference.year:
+            interpretation += f" The current year includes records available through {reference.isoformat()}."
+    return (
+        {
+            "from": start,
+            "to": end,
+            "database_years": {"from": start_year, "to": end_year},
+            "interpretation": interpretation,
+        },
+        years,
+        assumptions,
+    )
+
+
+def _scope_review(
+    intake: Mapping[str, Any], question: str, *, low_temperature_heating: bool
+) -> tuple[dict[str, Any], dict[str, list[str]]]:
+    supplied_fields = {
+        field for field in SCIENTIFIC_LIST_FIELDS if _unique_strings(intake.get(field, []))
+    }
+    questions: list[dict[str, Any]] = []
+    applied: dict[str, list[str]] = {}
+    text = question.casefold()
+    eligible_ids: set[str] = set()
+    if low_temperature_heating:
+        eligible_ids = {item["id"] for item in SCOPE_QUESTION_DEFINITIONS}
+    else:
+        if any(marker in text for marker in ("battery", "cell", "pack", "电池", "电芯", "模组")):
+            eligible_ids.add("system-level")
+        if any(marker in text for marker in HEATING_MARKERS):
+            eligible_ids.add("heating-route")
+        if question:
+            eligible_ids.add("experimental-evidence")
+    for definition in SCOPE_QUESTION_DEFINITIONS:
+        if definition["id"] in eligible_ids:
+            if definition["field"] in supplied_fields:
+                continue
+            values = list(definition["default"])
+            applied.update(_values_for_question(definition["id"], values))
+            questions.append(
+                {
+                    "id": definition["id"],
+                    "field": definition["field"],
+                    "prompt": definition["prompt"],
+                    "selection_mode": definition["selection_mode"],
+                    "options": deepcopy(definition["options"]),
+                    "default": values,
+                    "answer": [],
+                    "status": "open",
+                }
+            )
+            if len(questions) == 5:
+                break
+    field_sources = {
+        field: ("user-supplied" if field in supplied_fields else "unspecified")
+        for field in SCIENTIFIC_LIST_FIELDS
+    }
+    risks = []
+    for item in questions:
+        definition = next(entry for entry in SCOPE_QUESTION_DEFINITIONS if entry["id"] == item["id"])
+        field_sources[item["field"]] = "inferred-default"
+        risks.append({"code": definition["risk_code"], "message": definition["risk"]})
+    return (
+        {
+            "state": "needs-review" if questions else "ready",
+            "questions": questions,
+            "field_sources": field_sources,
+            "defaults": {item["id"]: list(item["default"]) for item in questions},
+            "risks": risks,
+        },
+        applied,
+    )
+
+
+def _synthesized_concept_groups(
+    question: str,
+    concept_groups: dict[str, list[dict[str, Any]]],
+    protocol_fields: Mapping[str, Any],
+) -> dict[str, list[dict[str, Any]]]:
+    if concept_groups["required"] or concept_groups["optional"] or not _is_low_temperature_heating(question):
+        return concept_groups
+    scope_terms = _unique_strings(
+        list(protocol_fields.get("interventions", [])) + list(protocol_fields.get("system_levels", []))
+    )
+    return {
+        "required": [
+            {"name": "battery-system", "terms": ["lithium-ion battery", "Li-ion battery"]},
+            {"name": "temperature-condition", "terms": ["low temperature", "cold start", "subzero"]},
+        ],
+        "optional": ([{"name": "heating-scope", "terms": scope_terms}] if scope_terms else []),
+        "exclude": [],
+    }
+
+
+def _execution_plan(protocol_fields: Mapping[str, Any], requested_stages: Sequence[str]) -> dict[str, Any]:
+    query_count = len(protocol_fields.get("compiled_queries", []))
+    pages_per_query = int(protocol_fields.get("pagination", {}).get("max_pages", 1))
+    source_count = sum(
+        1
+        for role in protocol_fields.get("source_roles", [])
+        if role.get("role") != "manual-access"
+    )
+    page_count = query_count * pages_per_query
+    request_limit = page_count * max(source_count, 1)
+    source_names = {
+        _clean_text(role.get("source")).casefold()
+        for role in protocol_fields.get("source_roles", [])
+    }
+    if "openalex" in source_names and "crossref" in source_names:
+        request_limit += query_count * int(protocol_fields.get("pagination", {}).get("limit", 0))
+    duration_class = "short" if request_limit <= 6 else "medium" if request_limit <= 30 else "long"
+    if requested_stages or protocol_fields.get("workflow") == "recall-and-gap-check":
+        duration_class = "long"
+    return {
+        "query_count": query_count,
+        "page_count": page_count,
+        "request_limit": request_limit,
+        "record_limit": int(protocol_fields.get("pagination", {}).get("limit", 0)),
+        "duration_class": duration_class,
+        "requested_stages": ["finder", *requested_stages],
+        "authorized_stages": [],
+    }
+
+
 def substantive_protocol(protocol: Mapping[str, Any]) -> dict[str, Any]:
     """Return the exact payload covered by protocol identity and confirmation."""
 
-    return {
+    payload = {
         key: deepcopy(value)
         for key, value in protocol.items()
         if key not in IDENTITY_EXCLUDED_FIELDS
     }
+    if isinstance(payload.get("scope_review"), dict):
+        payload["scope_review"].pop("state", None)
+    if isinstance(payload.get("execution_plan"), dict):
+        payload["execution_plan"].pop("authorized_stages", None)
+    return payload
 
 
 def canonical_protocol_hash(protocol: Mapping[str, Any]) -> str:
@@ -369,9 +669,8 @@ def normalize_intake(
     intake: Mapping[str, Any],
     *,
     base_dir: str | Path | None = None,
-    implicit_quick_confirmation: bool = True,
 ) -> dict[str, Any]:
-    """Normalize an LLM/user intake into Search Protocol 1.0.
+    """Normalize an LLM/user intake into a draft Search Protocol 1.1.
 
     Caller-supplied compiled queries, identity, status, and confirmation are
     ignored. This prevents unvalidated model output from becoming executable.
@@ -387,7 +686,28 @@ def normalize_intake(
         "import": "import-and-screen",
     }.get(mode, "quick-search")
     question = _clean_text(intake.get("research_question", intake.get("question")))
-    concept_groups = _normalize_concept_groups(intake.get("concept_groups", {}))
+    low_temperature_heating = _is_low_temperature_heating(question)
+    scope_review, inferred_fields = _scope_review(
+        intake, question, low_temperature_heating=low_temperature_heating
+    )
+    field_values = {}
+    for field in SCIENTIFIC_LIST_FIELDS:
+        supplied = _unique_strings(intake.get(field, []))
+        field_values[field] = supplied or _unique_strings(inferred_fields.get(field, []))
+    if low_temperature_heating:
+        if not field_values["battery_chemistries"]:
+            field_values["battery_chemistries"] = ["lithium-ion"]
+            scope_review["field_sources"]["battery_chemistries"] = "inferred-default"
+        if not field_values["operating_conditions"]:
+            field_values["operating_conditions"] = ["low temperature"]
+            scope_review["field_sources"]["operating_conditions"] = "inferred-default"
+    year_range = _normalize_year_range(intake.get("year_range", {}))
+    date_range, year_range, date_assumptions = _relative_date_range(intake, question, year_range)
+    concept_groups = _synthesized_concept_groups(
+        question,
+        _normalize_concept_groups(intake.get("concept_groups", {})),
+        field_values,
+    )
     if not concept_groups["required"] and question and mode == "quick":
         concept_groups["required"] = [{"name": "research-question", "terms": [question]}]
 
@@ -400,6 +720,29 @@ def normalize_intake(
         unresolved.append("Research question is missing.")
     if not concept_groups["required"] and not concept_groups["optional"]:
         unresolved.append("At least one searchable concept group is missing.")
+    unresolved.extend(
+        item["prompt"] for item in scope_review["questions"] if item["prompt"] not in unresolved
+    )
+    assumptions = _unique_strings(list(intake.get("assumptions", [])) + date_assumptions)
+    if scope_review["questions"]:
+        assumptions.append("Scope defaults are provisional until the researcher confirms or revises them.")
+    raw_downstream = _unique_strings(intake.get("requested_downstream_stages", []))
+    invalid_downstream = [stage for stage in raw_downstream if stage not in DOWNSTREAM_STAGES]
+    if invalid_downstream:
+        raise ProtocolError("invalid requested downstream stage(s): " + ", ".join(invalid_downstream))
+    requested_downstream = [
+        stage
+        for stage in raw_downstream
+        if stage in DOWNSTREAM_STAGES
+    ]
+    pagination = _normalize_pagination(intake.get("pagination", {}), mode)
+    source_roles = _normalize_source_roles(intake.get("source_roles", []), mode)
+    protocol_fields = {
+        **field_values,
+        "compiled_queries": compile_queries(concept_groups),
+        "pagination": pagination,
+        "source_roles": source_roles,
+    }
 
     protocol: dict[str, Any] = {
         "protocol_version": PROTOCOL_VERSION,
@@ -408,44 +751,38 @@ def normalize_intake(
         "mode": mode,
         "workflow": workflow,
         "research_question": question,
-        "battery_chemistries": _unique_strings(intake.get("battery_chemistries", [])),
-        "materials": _unique_strings(intake.get("materials", [])),
-        "system_levels": _unique_strings(intake.get("system_levels", [])),
-        "operating_conditions": _unique_strings(intake.get("operating_conditions", [])),
-        "interventions": _unique_strings(intake.get("interventions", [])),
-        "outcomes": _unique_strings(intake.get("outcomes", [])),
-        "evidence_types": _unique_strings(intake.get("evidence_types", [])),
-        "study_designs": _unique_strings(intake.get("study_designs", [])),
-        "inclusion_criteria": _unique_strings(intake.get("inclusion_criteria", [])),
-        "exclusion_criteria": _unique_strings(intake.get("exclusion_criteria", [])),
-        "year_range": _normalize_year_range(intake.get("year_range", {})),
+        **field_values,
+        "year_range": year_range,
+        "date_range": date_range,
         "journal_pool_mode": _clean_text(intake.get("journal_pool_mode")) or "strict-and-supplement",
         "concept_groups": concept_groups,
-        "compiled_queries": compile_queries(concept_groups),
-        "source_roles": _normalize_source_roles(intake.get("source_roles", []), mode),
+        "compiled_queries": protocol_fields["compiled_queries"],
+        "source_roles": source_roles,
         "seed_papers": _normalize_seed_papers(intake.get("seed_papers", [])),
         "ranking": _clean_text(intake.get("ranking")) or "composite",
-        "pagination": _normalize_pagination(intake.get("pagination", {}), mode),
+        "pagination": pagination,
         "stopping": _normalize_stopping(intake.get("stopping", {}), mode),
         "input_files": input_files,
         "policy_versions": _normalize_policy_versions(intake, base),
-        "assumptions": _unique_strings(intake.get("assumptions", [])),
+        "assumptions": _unique_strings(assumptions),
         "unresolved_questions": _unique_strings(unresolved),
+        "scope_review": scope_review,
+        "requested_downstream_stages": requested_downstream,
+        "execution_plan": {},
         "confirmation": None,
     }
+    protocol["execution_plan"] = _execution_plan(protocol, requested_downstream)
     protocol["protocol_id"] = protocol_id_for(protocol)
     issues = validate_protocol(protocol)
     if issues:
         raise ProtocolError(_format_issues(issues))
-    if mode == "quick" and implicit_quick_confirmation:
-        return confirm_protocol(protocol, kind="implicit-quick")
     return protocol
 
 
 def validate_protocol(
     protocol: Mapping[str, Any], *, require_runnable: bool = False
 ) -> tuple[ProtocolIssue, ...]:
-    """Validate Search Protocol 1.0 without external dependencies."""
+    """Validate Search Protocol 1.1 and runnable legacy 1.0 documents."""
 
     issues: list[ProtocolIssue] = []
     if not isinstance(protocol, Mapping):
@@ -455,8 +792,10 @@ def validate_protocol(
         if protocol.get(path) not in allowed:
             issues.append(ProtocolIssue(path, "invalid-enum", f"{path} must be one of: {', '.join(allowed)}"))
 
-    if protocol.get("protocol_version") != PROTOCOL_VERSION:
-        issues.append(ProtocolIssue("protocol_version", "unsupported-version", f"protocol_version must be {PROTOCOL_VERSION}"))
+    version = protocol.get("protocol_version")
+    if version not in {PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION}:
+        issues.append(ProtocolIssue("protocol_version", "unsupported-version", f"protocol_version must be {PROTOCOL_VERSION} or {LEGACY_PROTOCOL_VERSION}"))
+    is_v11 = version == PROTOCOL_VERSION
     enum("status", PROTOCOL_STATUSES)
     enum("mode", MODES)
     enum("workflow", WORKFLOWS)
@@ -556,6 +895,88 @@ def validate_protocol(
     if not isinstance(protocol.get("stopping"), Mapping):
         issues.append(ProtocolIssue("stopping", "invalid-type", "stopping must be an object"))
 
+    if is_v11:
+        date_range = protocol.get("date_range")
+        if not isinstance(date_range, Mapping):
+            issues.append(ProtocolIssue("date_range", "invalid-type", "date_range must be an object"))
+        else:
+            for key in ("from", "to"):
+                value = date_range.get(key)
+                if value is not None:
+                    try:
+                        date.fromisoformat(value)
+                    except (TypeError, ValueError):
+                        issues.append(ProtocolIssue(f"date_range.{key}", "invalid-date", "date must be null or YYYY-MM-DD"))
+            if date_range.get("database_years") != year_range:
+                issues.append(ProtocolIssue("date_range.database_years", "year-mismatch", "database_years must match year_range"))
+            if not isinstance(date_range.get("interpretation"), str):
+                issues.append(ProtocolIssue("date_range.interpretation", "invalid-type", "interpretation must be a string"))
+
+        scope = protocol.get("scope_review")
+        if not isinstance(scope, Mapping):
+            issues.append(ProtocolIssue("scope_review", "invalid-type", "scope_review must be an object"))
+        else:
+            if scope.get("state") not in SCOPE_STATES:
+                issues.append(ProtocolIssue("scope_review.state", "invalid-enum", "invalid scope-review state"))
+            questions = scope.get("questions")
+            if not isinstance(questions, list) or len(questions) > 5:
+                issues.append(ProtocolIssue("scope_review.questions", "invalid-count", "scope_review must contain at most five questions"))
+            else:
+                known_ids = {item["id"] for item in SCOPE_QUESTION_DEFINITIONS}
+                for index, item in enumerate(questions):
+                    path = f"scope_review.questions[{index}]"
+                    if not isinstance(item, Mapping) or item.get("id") not in known_ids:
+                        issues.append(ProtocolIssue(path, "invalid-question", "unknown scope question"))
+                        continue
+                    allowed = {
+                        option["value"]
+                        for option in next(
+                            definition for definition in SCOPE_QUESTION_DEFINITIONS
+                            if definition["id"] == item["id"]
+                        )["options"]
+                    }
+                    answer = item.get("answer")
+                    if not isinstance(answer, list) or any(value not in allowed for value in answer):
+                        issues.append(ProtocolIssue(path + ".answer", "invalid-answer", "answer contains an unsupported option"))
+                    if item.get("status") not in {"open", "resolved"}:
+                        issues.append(ProtocolIssue(path + ".status", "invalid-enum", "question status must be open or resolved"))
+            for field in ("field_sources", "defaults"):
+                if not isinstance(scope.get(field), Mapping):
+                    issues.append(ProtocolIssue(f"scope_review.{field}", "invalid-type", f"{field} must be an object"))
+            if not isinstance(scope.get("risks"), list):
+                issues.append(ProtocolIssue("scope_review.risks", "invalid-type", "risks must be an array"))
+            open_count = sum(
+                isinstance(item, Mapping) and item.get("status") == "open"
+                for item in (questions or [])
+            ) if isinstance(questions, list) else 0
+            if scope.get("state") == "needs-review" and open_count == 0:
+                issues.append(ProtocolIssue("scope_review.state", "state-mismatch", "needs-review requires an open question"))
+            if scope.get("state") in {"ready", "resolved"} and open_count:
+                issues.append(ProtocolIssue("scope_review.state", "state-mismatch", "ready/resolved scope cannot contain open questions"))
+
+        requested = protocol.get("requested_downstream_stages")
+        if not isinstance(requested, list) or any(stage not in DOWNSTREAM_STAGES for stage in requested):
+            issues.append(ProtocolIssue("requested_downstream_stages", "invalid-stage", "invalid downstream stage"))
+        execution = protocol.get("execution_plan")
+        if not isinstance(execution, Mapping):
+            issues.append(ProtocolIssue("execution_plan", "invalid-type", "execution_plan must be an object"))
+        else:
+            for key in ("query_count", "page_count", "request_limit", "record_limit"):
+                value = execution.get(key)
+                if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                    issues.append(ProtocolIssue(f"execution_plan.{key}", "invalid-count", f"{key} must be non-negative"))
+            if execution.get("duration_class") not in {"short", "medium", "long"}:
+                issues.append(ProtocolIssue("execution_plan.duration_class", "invalid-enum", "invalid duration class"))
+            if execution.get("requested_stages") != ["finder", *requested]:
+                issues.append(ProtocolIssue("execution_plan.requested_stages", "stage-mismatch", "requested stages do not match protocol"))
+            authorized = execution.get("authorized_stages")
+            if not isinstance(authorized, list) or any(stage != "finder" for stage in authorized):
+                issues.append(ProtocolIssue("execution_plan.authorized_stages", "invalid-stage", "only Finder can be authorized by protocol confirmation"))
+            expected_execution = _execution_plan(protocol, requested if isinstance(requested, list) else [])
+            expected_execution["authorized_stages"] = authorized if isinstance(authorized, list) else []
+            if dict(execution) != expected_execution:
+                issues.append(ProtocolIssue("execution_plan", "plan-mismatch", "execution plan does not match queries, sources, pagination, and requested stages"))
+
     expected_id = protocol_id_for(protocol)
     if protocol.get("protocol_id") != expected_id:
         issues.append(ProtocolIssue("protocol_id", "identity-mismatch", f"protocol_id must be {expected_id}"))
@@ -565,8 +986,17 @@ def validate_protocol(
         if not isinstance(confirmation, Mapping):
             issues.append(ProtocolIssue("confirmation", "invalid-type", "confirmation must be null or an object"))
         else:
-            if confirmation.get("kind") not in CONFIRMATION_KINDS:
+            kinds = CONFIRMATION_KINDS if is_v11 else ("implicit-quick", "explicit")
+            if confirmation.get("kind") not in kinds:
                 issues.append(ProtocolIssue("confirmation.kind", "invalid-enum", "invalid confirmation kind"))
+            if is_v11 and confirmation.get("choice") not in CONFIRMATION_CHOICES:
+                issues.append(ProtocolIssue("confirmation.choice", "invalid-enum", "invalid confirmation choice"))
+            elif is_v11:
+                expected_scope_state = (
+                    "defaults-accepted" if confirmation.get("choice") == "defaults" else "resolved"
+                )
+                if protocol.get("scope_review", {}).get("state") != expected_scope_state:
+                    issues.append(ProtocolIssue("scope_review.state", "choice-mismatch", "scope state does not match confirmation choice"))
             if confirmation.get("protocol_hash") != canonical_protocol_hash(protocol):
                 issues.append(ProtocolIssue("confirmation.protocol_hash", "confirmation-mismatch", "confirmation hash does not match the current protocol"))
 
@@ -575,11 +1005,19 @@ def validate_protocol(
             issues.append(ProtocolIssue("status", "not-confirmed", "protocol is not confirmed"))
         if not isinstance(confirmation, Mapping):
             issues.append(ProtocolIssue("confirmation", "missing-confirmation", "confirmed protocol requires a confirmation record"))
+        if is_v11:
+            scope = protocol.get("scope_review", {})
+            if scope.get("state") not in {"defaults-accepted", "resolved"}:
+                issues.append(ProtocolIssue("scope_review.state", "scope-not-accepted", "scope draft has not been accepted"))
+            if "finder" not in protocol.get("execution_plan", {}).get("authorized_stages", []):
+                issues.append(ProtocolIssue("execution_plan.authorized_stages", "finder-not-authorized", "Finder execution has not been authorized"))
         if protocol.get("mode") == "systematic":
             if protocol.get("unresolved_questions"):
                 issues.append(ProtocolIssue("unresolved_questions", "unresolved-boundary", "systematic protocol has unresolved questions"))
             if isinstance(confirmation, Mapping) and confirmation.get("kind") != "explicit":
                 issues.append(ProtocolIssue("confirmation.kind", "explicit-required", "systematic protocol requires explicit confirmation"))
+            if is_v11 and isinstance(confirmation, Mapping) and confirmation.get("choice") != "resolved":
+                issues.append(ProtocolIssue("confirmation.choice", "resolved-required", "systematic protocol requires resolved scope answers"))
     return tuple(issues)
 
 
@@ -587,11 +1025,86 @@ def _format_issues(issues: Iterable[ProtocolIssue]) -> str:
     return "; ".join(f"{issue.path}: {issue.message}" for issue in issues)
 
 
-def confirm_protocol(protocol: Mapping[str, Any], *, kind: str = "explicit") -> dict[str, Any]:
+def revise_protocol(protocol: Mapping[str, Any], answers: Mapping[str, Any]) -> dict[str, Any]:
+    """Apply answers only to questions declared by the current draft."""
+
+    if protocol.get("protocol_version") != PROTOCOL_VERSION:
+        raise ProtocolError("only Search Protocol 1.1 drafts can be revised")
+    if protocol.get("status") != "draft":
+        raise ProtocolError("only a draft protocol can be revised")
+    if not isinstance(answers, Mapping):
+        raise ProtocolError("answers must be a JSON object keyed by scope question id")
+    revised = deepcopy(dict(protocol))
+    questions = revised["scope_review"]["questions"]
+    by_id = {item["id"]: item for item in questions}
+    unknown = sorted(set(answers) - set(by_id))
+    if unknown:
+        raise ProtocolError("unknown scope question id(s): " + ", ".join(unknown))
+    for question_id, raw in answers.items():
+        question = by_id[question_id]
+        values = _unique_strings(raw)
+        definition = next(item for item in SCOPE_QUESTION_DEFINITIONS if item["id"] == question_id)
+        allowed = {item["value"] for item in definition["options"]}
+        invalid = [value for value in values if value not in allowed]
+        if not values or invalid:
+            raise ProtocolError(
+                f"invalid answer for {question_id}: " + (", ".join(invalid) if invalid else "empty selection")
+            )
+        if definition["selection_mode"] == "single" and len(values) != 1:
+            raise ProtocolError(f"{question_id} accepts exactly one option")
+        for field, field_values in _values_for_question(question_id, values).items():
+            revised[field] = _unique_strings(field_values)
+            revised["scope_review"]["field_sources"][field] = "user-confirmed"
+        question["answer"] = values
+        question["status"] = "resolved"
+    prompts = {item["prompt"] for item in questions if item["status"] == "resolved"}
+    revised["unresolved_questions"] = [
+        item for item in revised["unresolved_questions"] if item not in prompts
+    ]
+    all_resolved = all(item["status"] == "resolved" for item in questions)
+    revised["scope_review"]["state"] = "resolved" if all_resolved else "needs-review"
+    if all_resolved:
+        revised["scope_review"]["risks"] = []
+        revised["assumptions"] = [
+            item for item in revised["assumptions"]
+            if item != "Scope defaults are provisional until the researcher confirms or revises them."
+        ]
+    existing_names = {
+        group["name"]
+        for kind in ("required", "optional")
+        for group in revised["concept_groups"][kind]
+    }
+    if _is_low_temperature_heating(revised["research_question"]) and existing_names <= {
+        "battery-system", "temperature-condition", "heating-scope"
+    }:
+        revised["concept_groups"] = _synthesized_concept_groups(
+            revised["research_question"],
+            {"required": [], "optional": [], "exclude": []},
+            revised,
+        )
+    revised["compiled_queries"] = compile_queries(revised["concept_groups"])
+    revised["execution_plan"] = _execution_plan(
+        revised, revised["requested_downstream_stages"]
+    )
+    revised["confirmation"] = None
+    revised["protocol_id"] = protocol_id_for(revised)
+    issues = validate_protocol(revised)
+    if issues:
+        raise ProtocolError(_format_issues(issues))
+    return revised
+
+
+def confirm_protocol(
+    protocol: Mapping[str, Any], *, choice: str = "resolved", kind: str = "explicit"
+) -> dict[str, Any]:
     """Return a confirmed copy tied to the current canonical protocol hash."""
 
-    if kind not in CONFIRMATION_KINDS:
-        raise ProtocolError(f"confirmation kind must be one of: {', '.join(CONFIRMATION_KINDS)}")
+    legacy = protocol.get("protocol_version") == LEGACY_PROTOCOL_VERSION
+    kinds = ("implicit-quick", "explicit") if legacy else CONFIRMATION_KINDS
+    if kind not in kinds:
+        raise ProtocolError(f"confirmation kind must be one of: {', '.join(kinds)}")
+    if not legacy and choice not in CONFIRMATION_CHOICES:
+        raise ProtocolError(f"confirmation choice must be one of: {', '.join(CONFIRMATION_CHOICES)}")
     issues = validate_protocol(protocol)
     if issues:
         raise ProtocolError(_format_issues(issues))
@@ -601,9 +1114,25 @@ def confirm_protocol(protocol: Mapping[str, Any], *, kind: str = "explicit") -> 
         if protocol.get("unresolved_questions"):
             raise ProtocolError("systematic protocol cannot be confirmed while unresolved questions remain")
     confirmed = deepcopy(dict(protocol))
+    if not legacy:
+        if choice == "defaults":
+            if confirmed.get("mode") != "quick":
+                raise ProtocolError("only quick search can accept provisional defaults")
+            confirmed["scope_review"]["state"] = "defaults-accepted"
+        else:
+            open_questions = [
+                item["id"] for item in confirmed["scope_review"]["questions"]
+                if item["status"] != "resolved"
+            ]
+            if open_questions:
+                raise ProtocolError("resolved confirmation requires answers for: " + ", ".join(open_questions))
+            confirmed["scope_review"]["state"] = "resolved"
+        confirmed["execution_plan"]["authorized_stages"] = ["finder"]
     confirmed["status"] = "confirmed"
+    confirmed["protocol_id"] = protocol_id_for(confirmed)
     confirmed["confirmation"] = {
         "kind": kind,
+        **({"choice": choice} if not legacy else {}),
         "protocol_hash": canonical_protocol_hash(confirmed),
     }
     issues = validate_protocol(confirmed, require_runnable=True)
@@ -650,8 +1179,11 @@ def save_protocol(path: str | Path, protocol: Mapping[str, Any], *, require_runn
 
 
 __all__ = [
+    "CONFIRMATION_CHOICES",
     "CONFIRMATION_KINDS",
+    "DOWNSTREAM_STAGES",
     "JOURNAL_POOL_MODES",
+    "LEGACY_PROTOCOL_VERSION",
     "MODES",
     "PROTOCOL_VERSION",
     "ProtocolError",
@@ -665,6 +1197,7 @@ __all__ = [
     "normalize_intake",
     "protocol_id_for",
     "resolve_input_files",
+    "revise_protocol",
     "save_protocol",
     "substantive_protocol",
     "validate_protocol",

@@ -22,7 +22,7 @@ Workflow values:
 - `import-and-screen`: screen CSV, TSV, RIS, BibTeX, WoS, or Scopus exports.
 - `recall-and-gap-check`: test seed recall and expand queries or citations to explain gaps.
 
-Combined requests may use more than one workflow. Resume an interrupted run from its existing output directory and protocol; never silently construct a new protocol for the same run.
+Combined requests may declare more than one desired workflow, but Finder authorizes only Finder. Resume an interrupted run from its existing output directory and protocol; never silently construct a new protocol for the same run.
 
 ## Use The Protocol Lifecycle
 
@@ -30,16 +30,20 @@ Resolve commands from this Skill directory:
 
 ```bash
 python3 scripts/finder.py plan --intake <intake.json> --output-dir <output-dir>
-python3 scripts/finder.py confirm --output-dir <output-dir>
+python3 scripts/finder.py revise --output-dir <output-dir> --answers <answers.json>
+python3 scripts/finder.py confirm --output-dir <output-dir> --choice defaults|resolved
 python3 scripts/finder.py run --output-dir <output-dir>
 python3 scripts/finder.py resume --output-dir <output-dir>
 python3 scripts/finder.py review --output-dir <output-dir> [--apply <decisions.csv>]
 python3 scripts/finder.py validate --output-dir <output-dir> [--completion]
+python3 scripts/finder.py handoff --output-dir <output-dir> --stages reader,citation,downloader
 ```
 
-`plan` must normalize intake and compile queries through `scripts/protocol.py`. Quick mode may record an implicit confirmation; systematic mode must stop when unresolved questions remain or explicit confirmation is absent. Never edit `compiled_queries`, `protocol_id`, or confirmation hashes by hand.
+`plan` must stop at a draft and make no network request. Present the scope draft, expected effort, and up to five questions before asking the researcher to accept quick defaults or revise the boundary. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires resolved scope and explicit confirmation. Never edit compiled queries or hashes by hand.
 
-Legacy v0.2 `run --mode ... --query ...` remains a compatibility boundary only. Prefer the protocol lifecycle for every new task.
+After Finder completes, offer three natural next actions: fill recall gaps, acquire selected full texts, or begin full-paper reading. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a research summary.
+
+Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4. Prefer the protocol lifecycle for every new task. Search Protocol 1.0 may resume a run that already started; create a 1.1 draft for new work.
 
 ## Keep The Boundary
 

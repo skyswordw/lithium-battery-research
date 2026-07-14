@@ -183,6 +183,7 @@ class FinderBlackBoxTests(unittest.TestCase):
             "run",
             "--query",
             "low-temperature lithium-ion battery heating",
+            "--confirm-scope",
             "--input",
             str(FIXTURES / "import-primary.csv"),
             "--input",

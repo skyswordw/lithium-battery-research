@@ -6,6 +6,8 @@ import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+import csv
+import json
 from pathlib import Path
 from unittest import mock
 
@@ -109,6 +111,92 @@ class CitationTests(unittest.TestCase):
             self.assertEqual(0, status)
             self.assertTrue((Path(directory) / "result" / "references.enw").exists())
             self.assertFalse((Path(directory) / "result" / "result").exists())
+
+    def write_finder_handoff(self, root: Path, stages: list[str]) -> Path:
+        finder = root / "finder"
+        finder.mkdir()
+        plugin = Path(citation.__file__).resolve().parents[3]
+        protocol_path = plugin / "skills" / "finder" / "scripts" / "protocol.py"
+        protocol_spec = importlib.util.spec_from_file_location(
+            "finder_protocol_for_citation_tests", protocol_path
+        )
+        finder_protocol = importlib.util.module_from_spec(protocol_spec)
+        assert protocol_spec and protocol_spec.loader
+        sys.modules[protocol_spec.name] = finder_protocol
+        protocol_spec.loader.exec_module(finder_protocol)
+        planned = finder_protocol.normalize_intake({
+            "mode": "quick",
+            "workflow": "quick-search",
+            "research_question": "Low-temperature lithium-ion battery heating",
+            "battery_chemistries": ["lithium-ion"],
+            "system_levels": ["cell"],
+            "operating_conditions": ["low temperature"],
+            "interventions": ["internal heating"],
+            "outcomes": ["heating rate"],
+            "evidence_types": ["experimental validation"],
+            "exclusion_criteria": ["Review", "material modification without active heating"],
+            "year_range": {"from": 2020, "to": 2026},
+            "concept_groups": {
+                "required": [
+                    {"name": "battery", "terms": ["lithium-ion battery"]},
+                    {"name": "condition", "terms": ["low temperature"]},
+                ],
+                "optional": [
+                    {"name": "heating", "terms": ["internal heating"]},
+                ],
+                "exclude": [],
+            },
+        })
+        confirmed = finder_protocol.confirm_protocol(planned, choice="resolved")
+        finder_protocol.save_protocol(finder / "search-protocol.json", confirmed)
+        protocol_id = confirmed["protocol_id"]
+        (finder / "run-state.json").write_text(
+            json.dumps({"protocol_id": protocol_id, "state": "complete"}) + "\n",
+            encoding="utf-8",
+        )
+        with (finder / "02-paper-ledger.csv").open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["schema_version", "decision", "doi", "title"])
+            writer.writeheader()
+            writer.writerow({
+                "schema_version": "2.0",
+                "decision": "include",
+                "doi": "10.1000/example",
+                "title": "Low-temperature battery heating",
+            })
+        shared = plugin / "shared"
+        if str(shared) not in sys.path:
+            sys.path.insert(0, str(shared))
+        import workflow_consent
+        workflow_consent.write_consent(finder, stages)
+        return finder
+
+    def test_finder_source_requires_explicit_citation_handoff(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            finder = self.write_finder_handoff(root, ["reader"])
+            with mock.patch.object(citation, "fetch_crossref_doi") as fetch:
+                result = citation.main([
+                    "--finder-dir", str(finder),
+                    "--outdir", str(root / "out"),
+                    "--sleep", "0",
+                ])
+            self.assertEqual(2, result)
+            fetch.assert_not_called()
+            self.assertFalse((root / "out").exists())
+
+    def test_authorized_finder_dois_are_exported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            finder = self.write_finder_handoff(root, ["citation"])
+            with mock.patch.object(citation, "fetch_crossref_doi", return_value=sample_item()):
+                result = citation.main([
+                    "--finder-dir", str(finder),
+                    "--outdir", str(root / "out"),
+                    "--format", "ris",
+                    "--sleep", "0",
+                ])
+            self.assertEqual(0, result)
+            self.assertIn("10.1000/example", (root / "out" / "references.ris").read_text())
 
 
 if __name__ == "__main__":

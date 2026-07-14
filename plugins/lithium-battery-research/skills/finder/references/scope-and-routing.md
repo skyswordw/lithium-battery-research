@@ -17,8 +17,8 @@ Translate the question into `required`, `optional`, and `exclude` concept groups
 
 ## Search Modes
 
-- `quick`: one initial result page by default; save assumptions and an implicitly confirmed protocol.
-- `systematic`: multiple queries and pages; run `plan`, resolve open questions, and execute only after `confirm`.
+- `quick`: at most two queries and one page per source by default; save assumptions, show the scope draft, and execute only after the researcher accepts defaults or resolves questions.
+- `systematic`: multiple queries and pages; run `plan`, resolve open questions, and execute only after `confirm --choice resolved`.
 - `import`: screen supplied records offline by default. Public discovery runs only when configured as a T1/T2 protocol source.
 
 ## Journal Pool

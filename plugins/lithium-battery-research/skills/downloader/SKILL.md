@@ -1,29 +1,51 @@
 ---
 name: downloader
-description: Acquire and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download declared open-access PDFs, turn institution-authorized or access-controlled records into auditable manual tasks, import PDFs obtained by a researcher, verify PDF signature, size, DOI or title identity, or prepare a validated full-text workspace for Reader. Do not use to bypass access controls, retain credentials or sessions, discover papers, or interpret scientific claims.
+description: Plan, authorize, acquire, and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download declared open-access PDFs, try no-credential publisher PDFs on a user-confirmed institution network, classify login or access challenges, import researcher-supplied PDFs, or prepare validated full texts for Reader. Do not use to bypass access controls, retain credentials or sessions, discover papers, or interpret scientific claims.
 ---
 
 # Downloader
 
 Acquire full texts without changing Finder's screening decisions. Read [access-policy.md](references/access-policy.md) before retrieving files and [output-contract.md](references/output-contract.md) before handing results to another Skill.
 
-## Create A Download Workspace
+## Plan Before Access
 
 Run from this Skill directory:
 
 ```bash
-python3 scripts/downloader.py run \
+python3 scripts/downloader.py plan \
   --finder-dir <finder-output-dir> \
   --output-dir <downloader-output-dir>
 ```
 
-Use `--ledger` and optional `--download-queue` instead when the Finder files are stored separately. Downloader accepts Finder ledger schema `2.0`; resolve unsupported versions in Finder before acquisition.
+The Finder handoff must contain `workflow-consent.json` approving `downloader` and matching the ledger hash. `plan` is offline: it creates schema 1.1 artifacts but makes no network requests. Use `--ledger`, optional `--download-queue`, and `--workflow-consent` when files are stored separately.
 
-The script automatically requests only records marked `include` with an OA state and an HTTP(S) PDF URL. It validates the PDF signature, plausible size, and DOI or title mapping. It copies an already available Finder PDF after applying the same checks.
+## Authorize One Retrieval Mode
+
+For ordinary OA retrieval:
+
+```bash
+python3 scripts/downloader.py authorize \
+  --output-dir <downloader-output-dir> \
+  --access-mode oa-only
+```
+
+If institution-network access may be available, ask once:
+
+> This task may be running on an institution network. May I try standard publisher PDF paths available through the current network? I will not use or save accounts, cookies, tokens, or authentication headers, and I will not bypass access challenges.
+
+After an affirmative answer, authorize `institution-network-direct`. Authorization is task-local and bound to the Finder ledger, queue, workflow consent, and planned artifacts. Any change invalidates it.
+
+Run only after authorization:
+
+```bash
+python3 scripts/downloader.py run --output-dir <downloader-output-dir>
+```
+
+Downloader first validates an existing Finder PDF, then declared OA URLs, then authorized standard publisher paths. It accepts a network response only when HTTP, media type, PDF signature, size, and DOI or title identity pass. Do not invoke Reader automatically after acquisition; offer it as a separate next step.
 
 ## Complete Manual Tasks
 
-Use `02-manual-queue.csv` for records that require an authorized interactive session, access-control handling, screening resolution, or identity confirmation. Never automate an access challenge, add cookies or credentials to this workspace, or treat an HTML response as a PDF.
+Use `02-manual-queue.csv` for interactive login, access challenge, entitlement-unknown, transport failure, screening, or identity tasks. Never automate a CAPTCHA or WAF, add cookies or credentials, infer that an institution lacks a subscription, or treat HTML as PDF.
 
 After a researcher lawfully obtains a file, import it with a stable mapping hint:
 
@@ -39,7 +61,7 @@ Use `--doi` or `--title` instead of `--record-id` when appropriate. With no hint
 ## Validate And Handoff
 
 ```bash
-python3 scripts/downloader.py validate --output-dir <downloader-output-dir>
+python3 scripts/downloader.py validate --output-dir <downloader-output-dir> --completion
 ```
 
 Return the validated `01-download-ledger.csv`, unresolved `02-manual-queue.csv`, and `papers/` directory. State how many files are DOI-verified, title-verified, unresolved, manual, or failed. Do not claim that a valid PDF supports a scientific finding; hand scientific reading to Reader.
@@ -47,9 +69,11 @@ Return the validated `01-download-ledger.csv`, unresolved `02-manual-queue.csv`,
 ## Quality Gates
 
 - Keep Finder input files read-only and preserve every `record_id`.
-- Acquire only included papers through declared OA URLs or researcher-supplied files.
-- Keep access-control and institution-authorized routes as auditable human tasks.
-- Reject credential-bearing and non-HTTP(S) URLs.
+- Require an approved Finder handoff and task authorization before network access.
+- Acquire only included papers through OA, confirmed institution-network direct, or researcher-supplied routes.
+- Send only `Accept` and `User-Agent`; never add cookies, tokens, authorization, or accounts.
+- Reject credential-bearing, sensitive-query, non-public, and non-HTTP(S) URLs at every redirect.
+- Stop at login, CAPTCHA, WAF, or anti-automation responses and create an auditable task.
 - Mark valid but identity-unclear files for human review.
-- Record SHA-256, byte size, acquisition method, source URL, timestamps, and failure reason.
+- Record access classification, HTTP status, media type, reason code, SHA-256, byte size, method, safe source URL, and timestamps.
 - Never save credentials, cookies, browser state, or hidden access tokens.

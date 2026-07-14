@@ -13,6 +13,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+SHARED_DIR = Path(__file__).resolve().parents[3] / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+from workflow_consent import ConsentError, validate_consent
+
+
 DIMENSIONS = (
     "problem",
     "representation",
@@ -241,6 +248,15 @@ def prepare(args: argparse.Namespace) -> int:
     ledger = Path(args.ledger).expanduser().resolve() if args.ledger else None
     if finder_dir is not None and ledger is None:
         ledger = finder_dir / "02-paper-ledger.csv"
+    inferred_finder_dir = finder_dir
+    if inferred_finder_dir is None and ledger is not None and (ledger.parent / "search-protocol.json").is_file():
+        inferred_finder_dir = ledger.parent
+    if inferred_finder_dir is not None:
+        consent_path = Path(args.workflow_consent).expanduser().resolve() if args.workflow_consent else None
+        try:
+            validate_consent(inferred_finder_dir, "reader", consent_path)
+        except ConsentError as exc:
+            raise ReaderError(f"Finder handoff is not authorized for Reader: {exc}") from exc
     if ledger is None and not args.pdf:
         raise ReaderError("provide --finder-dir, --ledger, or at least one --pdf")
     if output.exists() and any((output / name).exists() for name in REQUIRED_OUTPUTS) and not args.force:
@@ -264,12 +280,14 @@ def prepare(args: argparse.Namespace) -> int:
     write_csv(output / "01-reading-queue.csv", QUEUE_FIELDS, items)
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, [])
     source_line = display_path(ledger) if ledger is not None else "user-supplied PDFs"
+    handoff_line = "verified" if inferred_finder_dir is not None else "not applicable"
     available = sum(item["pdf_status"] == "available" for item in items)
     output.joinpath("00-reader-intake.md").write_text(
         "# Reader Intake\n\n"
         f"- Source: `{source_line}`\n"
         f"- Papers queued: {len(items)}\n"
         f"- Valid PDFs available: {available}\n"
+        f"- Finder handoff: {handoff_line}\n"
         "- Framework: Problem -> Representation -> Input/Output -> Objective -> "
         "Computation -> Data -> Evidence -> Delta -> Limitation\n"
         "- Evidence rule: metadata is bibliographic context, not scientific support.\n",
@@ -618,6 +636,7 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_parser = subparsers.add_parser("prepare", help="create a reader workspace")
     prepare_parser.add_argument("--finder-dir", help="Finder output directory")
     prepare_parser.add_argument("--ledger", help="Finder-compatible paper ledger CSV")
+    prepare_parser.add_argument("--workflow-consent", help="explicit Finder workflow-consent.json path")
     prepare_parser.add_argument("--pdf", action="append", default=[], help="additional PDF; repeatable")
     prepare_parser.add_argument("--output-dir", required=True)
     prepare_parser.add_argument("--force", action="store_true", help="refresh generated templates")

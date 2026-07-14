@@ -9,6 +9,8 @@ Input options:
 - `--text TEXT` or `--text-file PATH`
 - repeated `--claim TEXT` or `--claim-file PATH`
 - repeated `--doi DOI` or `--doi-file PATH`
+- `--finder-dir PATH` for included DOI records from an explicitly authorized Finder handoff
+- optional `--workflow-consent PATH` when the consent file is not in the Finder directory
 
 Scope and search options:
 

@@ -19,7 +19,7 @@ run-state.json
 papers/
 ```
 
-Systematic runs may also contain `checkpoints/` and `09-candidate-review.html`. Applying review decisions adds `10-review-decisions.csv`, containing only protocol ID, record ID, decision, and reason.
+Systematic runs may also contain `checkpoints/` and `09-candidate-review.html`. Applying review decisions adds `10-review-decisions.csv`, containing only protocol ID, record ID, decision, and reason. Separately approved downstream work adds `workflow-consent.json`, containing only stage names and hashes bound to the current protocol and ledger.
 
 ## Paper Ledger
 
@@ -35,7 +35,7 @@ Reader and Tracker accept v2. They may read an unversioned v0.1 ledger at an inp
 
 ## Reproducibility
 
-- `search-protocol.json`: canonical scientific boundary, compiled queries, source roles, seeds, input hashes, policy hashes, and confirmation.
+- `search-protocol.json`: canonical scientific boundary, scope review, exact date interpretation, cost plan, compiled queries, source roles, seeds, input hashes, policy hashes, and Finder-only confirmation.
 - `run-state.json`: protocol-bound lifecycle, completion state, limitations, review reasons, errors, and deterministic transition history.
 - `06-search-manifest.json`: protocol hash, queries, concept groups, dates, pagination, limit, ranking, seed list, input hashes, request fingerprints, profile hashes, code version, per-round additions, decision counts, completion, and stopping reason.
 - `07-source-status.json`: source role/status, availability, hits, unique additions, structured failures, and fallback use. A failed source is not a zero-result source.
@@ -50,3 +50,4 @@ Reader and Tracker accept v2. They may read an unversioned v0.1 ledger at an inp
 - `10-review-decisions.csv`: optional applied-decision audit without reviewer identity.
 
 Never put credentials, cookies, institutional sessions, or credential-bearing URLs in any output.
+Never put researcher identity or raw confirmation text in workflow consent.

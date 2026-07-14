@@ -292,6 +292,10 @@ def run_finder(args: argparse.Namespace, snapshot_dir: Path) -> tuple[Path, dict
     ]
     if not protocol_mode:
         command.extend(("--limit", str(args.limit if args.limit is not None else 50)))
+        # A configured Tracker run is an explicit request to execute its saved
+        # legacy query/import boundary; Finder v0.3.1 no longer confirms quick
+        # searches implicitly.
+        command.append("--confirm-scope")
     if not protocol_mode and args.query:
         command.extend(("--query", args.query))
     if not protocol_mode and args.inputs:
