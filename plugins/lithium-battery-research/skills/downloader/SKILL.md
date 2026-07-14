@@ -1,15 +1,13 @@
 ---
 name: downloader
-description: Plan, authorize, acquire, and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download declared open-access PDFs, try no-credential publisher PDFs on a user-confirmed institution network, classify login or access challenges, import researcher-supplied PDFs, or prepare validated full texts for Reader. Do not use to bypass access controls, retain credentials or sessions, discover papers, or interpret scientific claims.
+description: Plan, acquire, and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download explicitly open-access PDFs from trusted public metadata, route IEEE or ScienceDirect-style strict sites to the built-in Browser, import researcher- or browser-obtained PDFs, batch metadata preparation with gpt-5.6-luna, or prepare validated full texts for Reader. Do not use to bypass access controls, retain credentials or browser state, discover papers, or interpret scientific claims.
 ---
 
 # Downloader
 
-Acquire full texts without changing Finder's screening decisions. Read [access-policy.md](references/access-policy.md) before retrieving files and [output-contract.md](references/output-contract.md) before handing results to another Skill.
+Acquire full texts without changing Finder screening decisions. Read [access-policy.md](references/access-policy.md) before retrieval and [output-contract.md](references/output-contract.md) before handoff. Treat [strict-sites.json](references/strict-sites.json) as the only strict-site routing source.
 
-## Plan Before Access
-
-Run from this Skill directory:
+## Plan Offline
 
 ```bash
 python3 scripts/downloader.py plan \
@@ -17,46 +15,46 @@ python3 scripts/downloader.py plan \
   --output-dir <downloader-output-dir>
 ```
 
-The Finder handoff must contain `workflow-consent.json` approving `downloader` and matching the ledger hash. `plan` is offline: it creates schema 1.1 artifacts but makes no network requests. Use `--ledger`, optional `--download-queue`, and `--workflow-consent` when files are stored separately.
+Require a matching Finder `workflow-consent.json`. `plan` makes no network requests. It creates Browser tasks immediately for configured strict sites and writes `04-delegation-plan.json` only when at least 10 included records qualify for batching.
 
-## Authorize One Retrieval Mode
+For 10 or more records, delegate only the batches listed in that plan to `gpt-5.6-luna`, with no more than two concurrent batches. Let Luna normalize metadata, organize OA-source results, classify strict sites, prepare Browser tasks, check ledgers, and scan privacy. Keep byte downloads, user authorization, Browser control, challenge decisions, identity conflicts, and final acceptance in the main agent. Do not delegate a single paper.
 
-For ordinary OA retrieval:
+## Authorize OA Retrieval
+
+Explain the request scale and ask before network access. Then run:
 
 ```bash
 python3 scripts/downloader.py authorize \
   --output-dir <downloader-output-dir> \
   --access-mode oa-only
-```
 
-If institution-network access may be available, ask once:
-
-> This task may be running on an institution network. May I try standard publisher PDF paths available through the current network? I will not use or save accounts, cookies, tokens, or authentication headers, and I will not bypass access challenges.
-
-After an affirmative answer, authorize `institution-network-direct`. Authorization is task-local and bound to the Finder ledger, queue, workflow consent, and planned artifacts. Any change invalidates it.
-
-Run only after authorization:
-
-```bash
 python3 scripts/downloader.py run --output-dir <downloader-output-dir>
 ```
 
-Downloader first validates an existing Finder PDF, then declared OA URLs, then authorized standard publisher paths. It accepts a network response only when HTTP, media type, PDF signature, size, and DOI or title identity pass. Do not invoke Reader automatically after acquisition; offer it as a separate next step.
+Downloader may query Unpaywall when `UNPAYWALL_EMAIL` is configured, OpenAlex, Europe PMC/PMC, and arXiv, then request only trusted OA candidates or Finder-confirmed public URLs. It must accept a response only when HTTP 2xx, `application/pdf`, PDF signature, size, DOI or title identity, and SHA-256 all pass.
 
-## Complete Manual Tasks
+`institution-network-direct` remains a deprecated schema 1.1 compatibility value. In v0.3.2 it behaves as OA-only and never authorizes strict-site CLI probing.
 
-Use `02-manual-queue.csv` for interactive login, access challenge, entitlement-unknown, transport failure, screening, or identity tasks. Never automate a CAPTCHA or WAF, add cookies or credentials, infer that an institution lacks a subscription, or treat HTML as PDF.
+## Use Browser For Strict Sites
 
-After a researcher lawfully obtains a file, import it with a stable mapping hint:
+For each `browser-required` task:
+
+1. Ask the user to authorize use of the current Codex Browser session.
+2. Open the sanitized article URL in the built-in Browser and wait for normal JavaScript rendering.
+3. Inspect rendered `citation_title`, `citation_doi`, and `citation_pdf_url`, then use a visible `View PDF` or `Download PDF` action.
+4. Do not type credentials, export cookies, tokens, authorization headers, localStorage, or authentication URLs.
+5. Pause for user handling at CAPTCHA, WAF, Turnstile, or slider challenges. Do not automate or bypass them.
+6. Import a successfully downloaded file:
 
 ```bash
 python3 scripts/downloader.py import-pdf \
   --output-dir <downloader-output-dir> \
   --pdf <downloaded.pdf> \
-  --record-id <finder-record-id>
+  --record-id <finder-record-id> \
+  --method browser-assisted-manual
 ```
 
-Use `--doi` or `--title` instead of `--record-id` when appropriate. With no hint, import succeeds only if the PDF uniquely matches one ledger row by DOI or title. An identity conflict or unclear match remains `needs-human-review`, never `acquired`.
+Use `manual-import` for a researcher-supplied file. With no mapping hint, import only when the PDF uniquely matches one row by DOI or title. Never label a Browser download as OA automation.
 
 ## Validate And Handoff
 
@@ -64,16 +62,13 @@ Use `--doi` or `--title` instead of `--record-id` when appropriate. With no hint
 python3 scripts/downloader.py validate --output-dir <downloader-output-dir> --completion
 ```
 
-Return the validated `01-download-ledger.csv`, unresolved `02-manual-queue.csv`, and `papers/` directory. State how many files are DOI-verified, title-verified, unresolved, manual, or failed. Do not claim that a valid PDF supports a scientific finding; hand scientific reading to Reader.
+Return the download ledger, unresolved Browser/manual queue, and `papers/`. State counts for DOI-verified, title-verified, unresolved, manual, and failed records. Offer Reader as a separate, explicitly confirmed next step.
 
 ## Quality Gates
 
-- Keep Finder input files read-only and preserve every `record_id`.
-- Require an approved Finder handoff and task authorization before network access.
-- Acquire only included papers through OA, confirmed institution-network direct, or researcher-supplied routes.
-- Send only `Accept` and `User-Agent`; never add cookies, tokens, authorization, or accounts.
-- Reject credential-bearing, sensitive-query, non-public, and non-HTTP(S) URLs at every redirect.
-- Stop at login, CAPTCHA, WAF, or anti-automation responses and create an auditable task.
-- Mark valid but identity-unclear files for human review.
-- Record access classification, HTTP status, media type, reason code, SHA-256, byte size, method, safe source URL, and timestamps.
-- Never save credentials, cookies, browser state, or hidden access tokens.
+- Keep Finder inputs read-only and preserve every `record_id`.
+- Require Finder handoff consent and task-local authorization before OA network access.
+- Never send CLI requests to configured strict sites, including through redirects.
+- Reject credential-bearing, sensitive-query, private-address, and non-HTTP(S) URLs.
+- Never save HTML, login pages, challenges, identity-mismatched PDFs, credentials, sessions, or Browser state in `papers/`.
+- Do not infer subscription or entitlement from a failed OA or Browser route.

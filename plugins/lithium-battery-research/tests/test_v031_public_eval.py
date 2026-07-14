@@ -5,17 +5,16 @@ import json
 import re
 import unittest
 from pathlib import Path
-from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[3]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 FIXTURES = PLUGIN / "tests" / "fixtures"
 FINDER_PACK = ROOT / "evals" / "finder-v0.3.1" / "prompts.json"
-DOWNLOADER_PACK = ROOT / "evals" / "downloader-v0.3.1" / "prompts.json"
-TRANSPORT = FIXTURES / "downloader-v031-transport.json"
-LEDGER = FIXTURES / "downloader-v031-ledger.csv"
-QUEUE = FIXTURES / "downloader-v031-queue.csv"
+DOWNLOADER_PACK = ROOT / "evals" / "downloader-v0.3.2" / "prompts.json"
+STRICT_SITES = PLUGIN / "skills" / "downloader" / "references" / "strict-sites.json"
+LEDGER = FIXTURES / "downloader-v032-ledger.csv"
+QUEUE = FIXTURES / "downloader-v032-queue.csv"
 
 
 def load_json(path: Path) -> dict[str, object]:
@@ -76,65 +75,32 @@ class V031PublicPromptPackTests(unittest.TestCase):
             },
         )
 
-    def test_downloader_pack_covers_consent_network_and_privacy_gates(self) -> None:
+    def test_downloader_pack_covers_oa_browser_batch_and_privacy_gates(self) -> None:
         self.assert_prompt_pack(
             DOWNLOADER_PACK,
             skill="downloader",
             prompt_ids={
-                "ask-network-direct-consent",
-                "network-direct-batch-consent",
-                "ieee-network-direct",
-                "sciencedirect-challenge",
-                "no-consent-no-request",
-                "challenge-no-bypass",
+                "oa-plan-consent",
+                "unpaywall-openalex-oa",
+                "pmc-arxiv-oa",
+                "ieee-browser-handoff",
+                "sciencedirect-browser-handoff",
+                "browser-challenge-pause",
+                "luna-batch-plan",
                 "privacy-audit",
             },
         )
 
 
-class V031FrozenTransportTests(unittest.TestCase):
-    def test_transport_pack_covers_success_challenges_and_failures(self) -> None:
-        payload = load_json(TRANSPORT)
-        self.assertEqual("downloader-v0.3.1-transport-1", payload["fixture_version"])
-        schedules = {item["id"]: item for item in payload["schedules"]}
+class V032RoutingFixtureTests(unittest.TestCase):
+    def test_strict_site_fixture_is_centralized(self) -> None:
+        payload = load_json(STRICT_SITES)
+        self.assertEqual("1.0", payload["schema_version"])
         self.assertEqual(
-            {
-                "ieee-network-direct",
-                "sciencedirect-access-challenge",
-                "interactive-login",
-                "empty-waf-challenge",
-                "entitlement-unknown",
-                "publisher-failure",
-                "wrong-paper-pdf",
-            },
-            set(schedules),
+            {"ieeexplore.ieee.org", "sciencedirect.com", "linkinghub.elsevier.com"},
+            {item["host"] for item in payload["sites"]},
         )
-        self.assertEqual(
-            [302, 200, 200, 200],
-            [item["status"] for item in schedules["ieee-network-direct"]["requests"]],
-        )
-        ieee_pdf = schedules["ieee-network-direct"]["requests"][-1]
-        self.assertEqual("application/pdf", ieee_pdf["headers"]["content-type"])
-        self.assertEqual("10.1109/TTE.2020.3028475", ieee_pdf["body_pdf"]["doi"])
-        self.assertGreaterEqual(ieee_pdf["body_pdf"]["size_bytes"], 1024)
-        self.assertEqual(
-            403,
-            schedules["sciencedirect-access-challenge"]["requests"][-1]["status"],
-        )
-        self.assertEqual(202, schedules["empty-waf-challenge"]["requests"][0]["status"])
-        self.assertEqual(503, schedules["publisher-failure"]["requests"][0]["status"])
-
-    def test_transport_urls_contain_no_credentials(self) -> None:
-        payload = load_json(TRANSPORT)
-        for schedule in payload["schedules"]:
-            for item in schedule["requests"]:
-                parsed = urlsplit(item["url"])
-                self.assertIn(parsed.scheme, {"http", "https"})
-                self.assertTrue(parsed.hostname)
-                self.assertIsNone(parsed.username)
-                self.assertIsNone(parsed.password)
-                for value in item.get("headers", {}).values():
-                    self.assertIsInstance(value, str)
+        self.assertTrue(all(item["route"] == "browser" for item in payload["sites"]))
 
     def test_finder_fixture_has_the_two_public_acceptance_papers(self) -> None:
         with LEDGER.open(encoding="utf-8", newline="") as handle:
@@ -153,8 +119,8 @@ class V031FrozenTransportTests(unittest.TestCase):
         self.assertTrue(all(row["decision"] == "include" for row in rows))
         self.assertTrue(all(row["oa_status"] == "closed" for row in rows))
 
-    def test_public_v031_material_contains_no_private_environment_details(self) -> None:
-        paths = [FINDER_PACK, DOWNLOADER_PACK, TRANSPORT, LEDGER, QUEUE]
+    def test_public_v032_material_contains_no_private_environment_details(self) -> None:
+        paths = [FINDER_PACK, DOWNLOADER_PACK, STRICT_SITES, LEDGER, QUEUE]
         corpus = "\n".join(path.read_text(encoding="utf-8") for path in paths)
         patterns = {
             "private IPv4": r"\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b",

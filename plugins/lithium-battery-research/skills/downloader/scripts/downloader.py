@@ -10,6 +10,7 @@ import hashlib
 import html
 import ipaddress
 import json
+import os
 import re
 import shutil
 import socket
@@ -21,9 +22,9 @@ import urllib.parse
 import urllib.request
 import zlib
 from collections import Counter
-from html.parser import HTMLParser
 from pathlib import Path
 from typing import Callable, Iterable, Mapping
+from xml.etree import ElementTree
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -35,6 +36,8 @@ from shared.workflow_consent import ConsentError, validate_consent  # noqa: E402
 FINDER_SCHEMA_VERSION = "2.0"
 DOWNLOADER_SCHEMA_VERSION = "1.1"
 LEGACY_DOWNLOADER_SCHEMA_VERSION = "1.0"
+DOWNLOADER_CODE_VERSION = "downloader-v0.3.2"
+STRICT_SITES_PATH = Path(__file__).resolve().parents[1] / "references" / "strict-sites.json"
 DOWNLOAD_FIELDS = (
     "schema_version",
     "record_id",
@@ -172,10 +175,23 @@ DECISION_ALIASES = {
     "maybe": "human-review",
 }
 HttpGet = Callable[[str, Mapping[str, str], int], tuple[int, Mapping[str, str], bytes]]
+OA_SOURCE_STATUSES = {"success", "zero-results", "partial", "failed", "not-configured", "skipped"}
+DEFAULT_LUNA_BATCH_SIZE = 20
+MIN_LUNA_BATCH_SIZE = 10
+MAX_LUNA_BATCH_SIZE = 30
+MAX_LUNA_CONCURRENCY = 2
 
 
 class DownloaderError(RuntimeError):
     """Expected input, policy, or workspace error."""
+
+
+class BrowserHandoffError(DownloaderError):
+    """A redirect reached a site that must be handled by Browser."""
+
+    def __init__(self, url: str) -> None:
+        super().__init__("redirect requires browser handoff")
+        self.url = url
 
 
 def utc_now() -> str:
@@ -235,6 +251,46 @@ def file_sha256(path: Path) -> str:
 def canonical_sha256(value: Mapping[str, object]) -> str:
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def load_strict_sites(path: Path = STRICT_SITES_PATH) -> tuple[dict[str, object], ...]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise DownloaderError(f"strict-site policy cannot be loaded: {path}") from exc
+    if payload.get("schema_version") != "1.0" or not isinstance(payload.get("sites"), list):
+        raise DownloaderError("strict-site policy must use schema 1.0 with a sites list")
+    sites: list[dict[str, object]] = []
+    for item in payload["sites"]:
+        if not isinstance(item, dict):
+            raise DownloaderError("strict-site entries must be objects")
+        host = normalize_space(item.get("host", "")).casefold().strip(".")
+        if not host or ":" in host or "/" in host or item.get("route") != "browser":
+            raise DownloaderError("strict-site entries require a hostname and browser route")
+        sites.append({
+            "host": host,
+            "include_subdomains": bool(item.get("include_subdomains", False)),
+            "route": "browser",
+        })
+    return tuple(sites)
+
+
+def strict_site_for_url(
+    url: str, sites: Iterable[Mapping[str, object]] | None = None
+) -> str:
+    try:
+        host = (urllib.parse.urlsplit(normalize_space(url)).hostname or "").casefold().strip(".")
+    except ValueError:
+        return ""
+    if not host:
+        return ""
+    for site in sites if sites is not None else load_strict_sites():
+        configured = normalize_space(site.get("host", "")).casefold().strip(".")
+        if host == configured or (
+            bool(site.get("include_subdomains")) and host.endswith("." + configured)
+        ):
+            return configured
+    return ""
 
 
 def load_finder_ledger(path: Path) -> list[dict[str, str]]:
@@ -353,8 +409,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Reject credential-bearing or non-public redirect targets before following them."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
-        if _ieee_url(req.full_url) is not None and not ieee_redirect_is_bound(req.full_url, newurl):
-            raise DownloaderError("IEEE redirect changed the trusted host or article number")
+        if strict_site_for_url(newurl):
+            raise BrowserHandoffError(newurl)
         validate_download_url(newurl)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -504,118 +560,181 @@ def discover_pdf_urls(page_url: str, data: bytes) -> list[str]:
     return candidates
 
 
-IEEE_HOST = "ieeexplore.ieee.org"
-IEEE_CONTAINER_PATH = "/stamp/stamp.jsp"
-IEEE_PDF_PATH = "/stampPDF/getPDF.jsp"
+def extract_citation_metadata(data: bytes) -> dict[str, str]:
+    """Normalize rendered citation metadata supplied by the Browser workflow."""
+
+    text = html.unescape(data[:4_000_000].decode("utf-8", errors="ignore"))
+    result: dict[str, str] = {}
+    for field in ("citation_title", "citation_doi", "citation_pdf_url"):
+        patterns = (
+            rf"<meta[^>]+(?:name|property)=[\"']{field}[\"'][^>]+content=[\"']([^\"']+)",
+            rf"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+(?:name|property)=[\"']{field}[\"']",
+        )
+        for pattern in patterns:
+            match = re.search(pattern, text, flags=re.I)
+            if match:
+                result[field] = normalize_space(match.group(1))
+                break
+    if result.get("citation_doi"):
+        result["citation_doi"] = normalize_doi(result["citation_doi"])
+    if result.get("citation_pdf_url"):
+        result["citation_pdf_url"] = audit_url(result["citation_pdf_url"])
+    return result
 
 
-def _ieee_url(url: str) -> urllib.parse.SplitResult | None:
+def _json_response(
+    url: str, http_get: HttpGet, *, max_bytes: int = 4 * 1024 * 1024,
+    allow_local_urls: bool = False,
+) -> tuple[dict[str, object] | None, str]:
     try:
-        parsed = urllib.parse.urlsplit(url)
-        port = parsed.port
-    except ValueError:
+        validate_download_url(url, allow_local=allow_local_urls)
+        status, headers, data = http_get(url, public_headers("application/json"), max_bytes)
+    except (OSError, DownloaderError, urllib.error.URLError, TimeoutError):
+        return None, "failed"
+    if not 200 <= status < 300 or "json" not in normalized_content_type(headers):
+        return None, "failed"
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None, "failed"
+    return (payload, "success") if isinstance(payload, dict) else (None, "failed")
+
+
+def _candidate(url: object, source: str, evidence: str) -> dict[str, str] | None:
+    value = normalize_space(url)
+    if not value:
         return None
-    if (
-        parsed.scheme.casefold() != "https"
-        or (parsed.hostname or "").casefold() != IEEE_HOST
-        or port not in {None, 443}
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.fragment
-    ):
+    try:
+        # Candidate discovery is metadata-only. Resolve and enforce public
+        # addressing immediately before the byte request.
+        validate_download_url(value, allow_local=True)
+    except DownloaderError:
         return None
-    return parsed
+    return {"url": value, "source": source, "evidence": evidence}
 
 
-def _single_ieee_arnumber(parsed: urllib.parse.SplitResult) -> str:
-    pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
-    if any(key.casefold() not in {"arnumber", "tp"} for key, _ in pairs):
-        return ""
-    article_numbers = [value for key, value in pairs if key.casefold() == "arnumber"]
-    tp_values = [value for key, value in pairs if key.casefold() == "tp"]
-    if len(article_numbers) != 1 or len(tp_values) > 1 or any(tp_values):
-        return ""
-    return article_numbers[0] if re.fullmatch(r"\d{5,12}", article_numbers[0]) else ""
-
-
-def ieee_article_number(url: str) -> str:
-    parsed = _ieee_url(url)
-    if parsed is None:
-        return ""
-    article_match = re.fullmatch(r"/document/(\d{5,12})/?", parsed.path, re.I)
-    if article_match:
-        return article_match.group(1) if not parsed.query else ""
-    if parsed.path in {IEEE_CONTAINER_PATH, IEEE_PDF_PATH}:
-        return _single_ieee_arnumber(parsed)
-    return ""
-
-
-def ieee_container_article_number(url: str) -> str:
-    parsed = _ieee_url(url)
-    if parsed is None or parsed.path != IEEE_CONTAINER_PATH:
-        return ""
-    return _single_ieee_arnumber(parsed)
-
-
-def ieee_redirect_is_bound(request_url: str, final_url: str) -> bool:
-    """Require an IEEE redirect to retain the trusted host and article number."""
-
-    if _ieee_url(request_url) is None:
+def _append_candidate(
+    candidates: list[dict[str, str]], url: object, source: str, evidence: str
+) -> bool:
+    candidate = _candidate(url, source, evidence)
+    if candidate and not any(item["url"] == candidate["url"] for item in candidates):
+        candidates.append(candidate)
         return True
-    requested_article_number = ieee_article_number(request_url)
-    return bool(
-        requested_article_number
-        and ieee_article_number(final_url) == requested_article_number
-    )
+    return False
 
 
-def ieee_pdf_url(url: str, _data: bytes = b"") -> str:
-    """Return IEEE's public PDF container endpoint for an article record."""
+def resolve_oa_candidates(
+    record: Mapping[str, str], http_get: HttpGet, *, unpaywall_email: str = "",
+    allow_local_urls: bool = False,
+) -> tuple[list[dict[str, str]], dict[str, dict[str, object]]]:
+    """Resolve public OA candidates without visiting publisher article pages."""
 
-    article_number = ieee_article_number(url)
-    if not article_number:
-        return ""
-    return f"https://{IEEE_HOST}{IEEE_CONTAINER_PATH}?tp=&arnumber={article_number}"
+    doi = normalize_doi(record.get("doi", ""))
+    candidates: list[dict[str, str]] = []
+    source_status: dict[str, dict[str, object]] = {}
+    if not doi:
+        for name in ("unpaywall", "openalex", "pmc", "arxiv"):
+            source_status[name] = {"status": "skipped", "candidate_count": 0, "reason": "missing-doi"}
+        return candidates, source_status
 
+    email = normalize_space(unpaywall_email or os.environ.get("UNPAYWALL_EMAIL", ""))
+    if email and "@" in email and not any(char.isspace() for char in email):
+        url = "https://api.unpaywall.org/v2/" + urllib.parse.quote(doi, safe="") + "?email=" + urllib.parse.quote(email, safe="@")
+        payload, state = _json_response(url, http_get, allow_local_urls=allow_local_urls)
+        before = len(candidates)
+        if payload and payload.get("is_oa") is True:
+            locations = [payload.get("best_oa_location"), *(payload.get("oa_locations") or [])]
+            for location in locations:
+                if isinstance(location, dict):
+                    _append_candidate(candidates, location.get("url_for_pdf"), "unpaywall", "oa-pdf")
+                    if not location.get("url_for_pdf"):
+                        _append_candidate(candidates, location.get("url"), "unpaywall", "oa-landing-page")
+        count = len(candidates) - before
+        source_status["unpaywall"] = {
+            "status": "success" if count else ("zero-results" if state == "success" else state),
+            "candidate_count": count,
+        }
+    else:
+        source_status["unpaywall"] = {"status": "not-configured", "candidate_count": 0}
 
-class _IeeeStampParser(HTMLParser):
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.links: list[str] = []
+    openalex_url = "https://api.openalex.org/works/" + urllib.parse.quote("https://doi.org/" + doi, safe="")
+    payload, state = _json_response(openalex_url, http_get, allow_local_urls=allow_local_urls)
+    before = len(candidates)
+    if payload:
+        locations: list[object] = [payload.get("best_oa_location")]
+        locations.extend(payload.get("locations") or [])
+        for location in locations:
+            if not isinstance(location, dict) or location.get("is_oa") is not True:
+                continue
+            _append_candidate(candidates, location.get("pdf_url"), "openalex", "oa-pdf")
+            if not location.get("pdf_url"):
+                _append_candidate(candidates, location.get("landing_page_url"), "openalex", "oa-landing-page")
+    count = len(candidates) - before
+    source_status["openalex"] = {
+        "status": "success" if count else ("zero-results" if state == "success" else state),
+        "candidate_count": count,
+    }
 
-    def handle_starttag(self, _tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        for name, value in attrs:
-            if name.casefold() in {"href", "src"} and value:
-                self.links.append(value)
+    pmc_query = urllib.parse.quote(f"DOI:{doi}", safe="")
+    pmc_url = f"https://www.ebi.ac.uk/europepmc/webservices/rest/search?query={pmc_query}&format=json"
+    payload, state = _json_response(pmc_url, http_get, allow_local_urls=allow_local_urls)
+    before = len(candidates)
+    pmcid = ""
+    if payload:
+        result_list = payload.get("resultList")
+        results = result_list.get("result", []) if isinstance(result_list, dict) else []
+        for result in results if isinstance(results, list) else []:
+            if isinstance(result, dict) and normalize_doi(result.get("doi", "")) == doi:
+                pmcid = normalize_space(result.get("pmcid", "")).upper()
+                break
+    if pmcid and re.fullmatch(r"PMC\d+", pmcid):
+        oa_url = "https://www.ncbi.nlm.nih.gov/pmc/utils/oa/oa.fcgi?id=" + pmcid
+        try:
+            status, headers, data = http_get(oa_url, public_headers("application/xml,text/xml"), 2 * 1024 * 1024)
+            if 200 <= status < 300:
+                root = ElementTree.fromstring(data)
+                for link in root.findall(".//link"):
+                    if normalize_space(link.attrib.get("format", "")).casefold() == "pdf":
+                        href = normalize_space(link.attrib.get("href", ""))
+                        if href.startswith("ftp://ftp.ncbi.nlm.nih.gov/"):
+                            href = "https://ftp.ncbi.nlm.nih.gov/" + href.split("ftp.ncbi.nlm.nih.gov/", 1)[1]
+                        _append_candidate(candidates, href, "pmc", "oa-package-pdf")
+        except (OSError, DownloaderError, ElementTree.ParseError, urllib.error.URLError, TimeoutError):
+            state = "partial" if state == "success" else "failed"
+    count = len(candidates) - before
+    source_status["pmc"] = {
+        "status": "success" if count else ("zero-results" if state == "success" else state),
+        "candidate_count": count,
+    }
 
-
-def ieee_embedded_pdf_urls(page_url: str, data: bytes) -> list[str]:
-    """Extract same-article IEEE PDF URLs from a standard stamp container."""
-
-    expected_article_number = ieee_container_article_number(page_url)
-    if not expected_article_number:
-        return []
-
-    parser = _IeeeStampParser()
-    parser.feed(data[:2_000_000].decode("utf-8", errors="ignore").replace(r"\/", "/"))
-    candidates: list[str] = []
-    for link in parser.links:
-        candidate = urllib.parse.urljoin(page_url, link.strip())
-        parsed = _ieee_url(candidate)
-        if parsed is None or parsed.path != IEEE_PDF_PATH:
-            continue
-        if _single_ieee_arnumber(parsed) != expected_article_number:
-            continue
-        canonical = f"https://{IEEE_HOST}{IEEE_PDF_PATH}?tp=&arnumber={expected_article_number}"
-        if canonical not in candidates:
-            candidates.append(canonical)
-    return candidates
+    arxiv_url = "https://export.arxiv.org/api/query?search_query=" + urllib.parse.quote(f"doi:{doi}", safe="") + "&max_results=3"
+    before = len(candidates)
+    arxiv_state = "failed"
+    try:
+        status, headers, data = http_get(arxiv_url, public_headers("application/atom+xml"), 2 * 1024 * 1024)
+        if 200 <= status < 300:
+            root = ElementTree.fromstring(data)
+            arxiv_state = "success"
+            namespace = {"atom": "http://www.w3.org/2005/Atom"}
+            for entry in root.findall("atom:entry", namespace):
+                entry_id = normalize_space(entry.findtext("atom:id", default="", namespaces=namespace))
+                match = re.search(r"arxiv\.org/abs/([^?#]+)", entry_id, re.I)
+                if match:
+                    _append_candidate(candidates, "https://arxiv.org/pdf/" + match.group(1), "arxiv", "repository-pdf")
+    except (OSError, DownloaderError, ElementTree.ParseError, urllib.error.URLError, TimeoutError):
+        pass
+    count = len(candidates) - before
+    source_status["arxiv"] = {
+        "status": "success" if count else ("zero-results" if arxiv_state == "success" else arxiv_state),
+        "candidate_count": count,
+    }
+    return candidates, source_status
 
 
 def public_headers(accept: str) -> dict[str, str]:
     return {
         "Accept": accept,
-        "User-Agent": "lithium-battery-research-downloader/1.1 (lawful no-credential retrieval)",
+        "User-Agent": "lithium-battery-research-downloader/0.3.2 (lawful OA retrieval)",
     }
 
 
@@ -674,7 +793,12 @@ def manual_task(record: Mapping[str, str], route: str, url: str, reason: str) ->
         "access_route": route,
         "url": audit_url(url),
         "reason": reason,
-        "action": "Use an authorized interactive route if permitted, then import the resulting PDF.",
+        "action": (
+            "Open the article in the authorized Codex Browser session, use a visible PDF action, "
+            "then import the downloaded file; pause for user handling at any challenge."
+            if route == "browser-required"
+            else "Use an authorized interactive route if permitted, then import the resulting PDF."
+        ),
         "status": "pending",
         "created_at": utc_now(),
     }
@@ -690,19 +814,16 @@ def set_pdf_result(
     row.update(
         requested_route=(
             "open-access" if method == "oa-download" else
-            "institution-network-direct" if method == "institution-network-direct" else
             "researcher-supplied"
         ),
         access_status=(
             "open-access" if method == "oa-download" else
-            "institution-network-direct" if method == "institution-network-direct" else
             row.get("access_status", "not-attempted")
         ),
         http_status=str(http_status),
         content_type=content_type,
         reason_code=(
             "acquired-open-access" if method == "oa-download" else
-            "acquired-institution-network-direct" if method == "institution-network-direct" else
             "researcher-supplied-pdf"
         ),
         source_url=audit_url(source_url),
@@ -737,6 +858,77 @@ def is_open_access(value: str) -> bool:
     return normalize_space(value).casefold().replace("_", "-") in OPEN_ACCESS_STATES
 
 
+def finder_confirms_public_pdf(record: Mapping[str, str], queued: Mapping[str, str]) -> bool:
+    route = normalize_space(queued.get("access_route", "")).casefold()
+    return is_open_access(record.get("oa_status", "")) or any(
+        marker in route for marker in ("open-access", "public-pdf", "repository")
+    )
+
+
+def build_delegation_plan(
+    records: Iterable[Mapping[str, str]], *, batch_size: int = DEFAULT_LUNA_BATCH_SIZE
+) -> dict[str, object]:
+    if not MIN_LUNA_BATCH_SIZE <= batch_size <= MAX_LUNA_BATCH_SIZE:
+        raise DownloaderError("Luna batch size must be between 10 and 30")
+    included = [record["record_id"] for record in records if canonical_decision(record["decision"]) == "include"]
+    use_luna = len(included) >= MIN_LUNA_BATCH_SIZE
+    batches = []
+    if use_luna:
+        count = len(included)
+        target_batches = (count + batch_size - 1) // batch_size
+        minimum_batches = (count + MAX_LUNA_BATCH_SIZE - 1) // MAX_LUNA_BATCH_SIZE
+        maximum_batches = count // MIN_LUNA_BATCH_SIZE
+        batch_count = min(max(target_batches, minimum_batches), maximum_batches)
+        base_size, larger_batches = divmod(count, batch_count)
+        offset = 0
+        for index in range(batch_count):
+            current_size = base_size + (1 if index < larger_batches else 0)
+            record_ids = included[offset:offset + current_size]
+            offset += current_size
+            batches.append({
+                "batch_id": f"luna-{len(batches) + 1:03d}",
+                "record_ids": record_ids,
+                "record_count": len(record_ids),
+            })
+    return {
+        "schema_version": "1.0",
+        "delegate_model": "gpt-5.6-luna" if use_luna else "main-agent",
+        "batch_size": batch_size,
+        "max_concurrency": MAX_LUNA_CONCURRENCY if use_luna else 1,
+        "single_paper_delegation": False,
+        "responsibilities": {
+            "delegate": [
+                "normalize-metadata",
+                "organize-oa-source-results",
+                "classify-strict-sites",
+                "prepare-browser-task-list",
+                "check-ledger",
+                "scan-privacy",
+            ] if use_luna else [],
+            "main_agent": [
+                "confirm-user-authorization",
+                "control-browser",
+                "decide-on-access-challenges",
+                "resolve-identity-conflicts",
+                "accept-final-results",
+            ],
+        },
+        "batches": batches,
+    }
+
+
+def write_delegation_plan(
+    output_dir: Path, records: Iterable[Mapping[str, str]], *, batch_size: int
+) -> dict[str, object]:
+    plan = build_delegation_plan(records, batch_size=batch_size)
+    path = output_dir / "04-delegation-plan.json"
+    if plan["batches"]:
+        path.write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    elif path.exists():
+        path.unlink()
+    return plan
+
+
 def write_intake(output_dir: Path, ledger: Path, queue: Path | None, row_count: int) -> None:
     text = [
         "# Download intake",
@@ -746,9 +938,9 @@ def write_intake(output_dir: Path, ledger: Path, queue: Path | None, row_count: 
         f"- Finder schema: {FINDER_SCHEMA_VERSION}",
         f"- Records: {row_count}",
         f"- Created: {utc_now()}",
-        "- Automatic routes: declared OA PDFs after authorization; optional no-credential institution-network probe",
-        "- Institution-network probes: require one task-local authorization",
-        "- Interactive login and access challenges: manual and auditable",
+        "- Automatic routes: trusted OA metadata and Finder-confirmed public PDF URLs after authorization",
+        "- Strict publisher sites: Browser handoff without CLI publisher requests",
+        "- Interactive login and access challenges: pause for user handling and remain auditable",
         "- Credentials and sessions: not stored",
         "",
     ]
@@ -820,12 +1012,19 @@ def workspace_basis(output_dir: Path, status: Mapping[str, object]) -> str:
         if not consent_path.is_file() or file_sha256(consent_path) != status.get("workflow_consent_sha256"):
             raise DownloaderError("Finder workflow consent changed after Downloader planning")
         validate_workflow_consent(consent_path, source_ledger)
+    if status.get("strict_sites_sha256") and file_sha256(STRICT_SITES_PATH) != status.get("strict_sites_sha256"):
+        raise DownloaderError("strict-site policy changed after Downloader planning")
     components = {
         "source_ledger_sha256": status.get("source_ledger_sha256", ""),
         "source_queue_sha256": status.get("source_queue_sha256", ""),
         "workflow_consent_sha256": status.get("workflow_consent_sha256", ""),
+        "strict_sites_sha256": status.get("strict_sites_sha256", ""),
         "download_ledger_sha256": file_sha256(output_dir / "01-download-ledger.csv"),
         "manual_queue_sha256": file_sha256(output_dir / "02-manual-queue.csv"),
+        "delegation_plan_sha256": (
+            file_sha256(output_dir / "04-delegation-plan.json")
+            if (output_dir / "04-delegation-plan.json").is_file() else ""
+        ),
     }
     return canonical_sha256(components)
 
@@ -838,6 +1037,7 @@ def plan_workspace(
     workflow_consent_path: Path | None = None,
     require_consent: bool = True,
     allow_local_urls: bool = False,
+    luna_batch_size: int = DEFAULT_LUNA_BATCH_SIZE,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     if (output_dir / "01-download-ledger.csv").exists():
         raise DownloaderError(f"download workspace already exists: {output_dir}")
@@ -870,11 +1070,28 @@ def plan_workspace(
             download_rows.append(row)
             continue
 
+        queued = finder_queue.get(record["record_id"], {})
         url = normalize_space(record.get("pdf_url", ""))
-        if url and is_open_access(row["oa_status"]):
+        task_url = normalize_space(queued.get("pdf_url", "")) or url
+        strict_host = strict_site_for_url(task_url)
+        if strict_host:
+            reason = f"Strict publisher site {strict_host} requires Browser handoff"
+            row.update(
+                access_status="interactive-login-required",
+                requested_route="browser",
+                source_url=audit_url(task_url),
+                reason_code="browser-handoff-required",
+                status="manual-required",
+                status_reason=reason,
+            )
+            tasks.append(manual_task(record, "browser-required", task_url, reason))
+            download_rows.append(row)
+            continue
+
+        if task_url and finder_confirms_public_pdf(record, queued):
             row.update(
                 requested_route="open-access",
-                source_url=audit_url(url),
+                source_url=audit_url(task_url),
                 reason_code="planned-open-access",
                 status="not-eligible",
                 status_reason="OA retrieval is planned and requires task authorization",
@@ -882,9 +1099,6 @@ def plan_workspace(
             download_rows.append(row)
             continue
 
-        queued = finder_queue.get(record["record_id"], {})
-        route = "institution-network-direct"
-        task_url = queued.get("pdf_url", "") or url
         if not task_url and normalize_doi(record.get("doi", "")):
             task_url = "https://doi.org/" + normalize_doi(record["doi"])
         if task_url:
@@ -894,16 +1108,17 @@ def plan_workspace(
                 task_url = ""
         row.update(
             status="not-eligible",
-            requested_route=route,
+            requested_route="open-access-discovery",
             source_url=audit_url(task_url),
-            reason_code="planned-institution-network",
-            status_reason="Institution-network direct retrieval is available after task authorization",
+            reason_code="planned-open-access-discovery",
+            status_reason="Public OA sources will be checked after task authorization",
         )
         download_rows.append(row)
 
     write_intake(output_dir, ledger_path, queue_path, len(records))
     write_csv(output_dir / "01-download-ledger.csv", DOWNLOAD_FIELDS, download_rows)
     write_csv(output_dir / "02-manual-queue.csv", MANUAL_FIELDS, tasks)
+    delegation_plan = write_delegation_plan(output_dir, records, batch_size=luna_batch_size)
     updates: dict[str, object] = {
         "lifecycle_state": "planned",
         "completion_state": "incomplete",
@@ -914,6 +1129,14 @@ def plan_workspace(
         "protocol_id": consent.get("protocol_id", ""),
         "protocol_sha256": consent.get("protocol_sha256", ""),
         "authorization": None,
+        "code_version": DOWNLOADER_CODE_VERSION,
+        "strict_sites_sha256": file_sha256(STRICT_SITES_PATH),
+        "delegation": {
+            "delegate_model": delegation_plan["delegate_model"],
+            "batch_count": len(delegation_plan["batches"]),
+            "batch_size": delegation_plan["batch_size"],
+            "max_concurrency": delegation_plan["max_concurrency"],
+        },
     }
     write_status(output_dir, str(ledger_path), str(queue_path or ""), updates)
     return download_rows, tasks
@@ -931,9 +1154,14 @@ def authorize_workspace(output_dir: Path, access_mode: str) -> dict[str, object]
     basis = workspace_basis(output_dir, status)
     authorization = {
         "access_mode": access_mode,
+        "effective_access_mode": "oa-only",
         "authorized_at": utc_now(),
         "basis_sha256": basis,
     }
+    if access_mode == "institution-network-direct":
+        authorization["compatibility_note"] = (
+            "Deprecated mode: v0.3.2 performs OA-only CLI retrieval and routes strict sites to Browser"
+        )
     authorization["authorization_sha256"] = canonical_sha256(authorization)
     write_status(
         output_dir,
@@ -957,8 +1185,8 @@ def apply_terminal_failure(
     messages = {
         "interactive-login-required": "An authorized interactive login is required",
         "access-challenge": "Publisher access challenge requires manual review; no bypass was attempted",
-        "not-entitled-or-unknown": "No no-credential PDF was obtained; institutional entitlement remains unknown",
-        "failed": "The no-credential retrieval attempt failed",
+        "not-entitled-or-unknown": "No verified OA PDF was obtained; access entitlement remains unknown",
+        "failed": "The OA retrieval attempt failed",
     }
     reason = messages[access_status]
     row.update(
@@ -971,6 +1199,23 @@ def apply_terminal_failure(
     append_manual_task(tasks, record, access_status, source_url, reason)
 
 
+def route_to_browser(
+    row: dict[str, str], tasks: list[dict[str, str]], record: Mapping[str, str], url: str,
+    *, reason: str = "Publisher route requires an authorized Browser session",
+) -> None:
+    row.update(
+        access_status="interactive-login-required",
+        requested_route="browser",
+        reason_code="browser-handoff-required",
+        status="manual-required",
+        status_reason=reason,
+        source_url=audit_url(url),
+        acquisition_method="none",
+        attempted_at="",
+    )
+    append_manual_task(tasks, record, "browser-required", url, reason)
+
+
 def acquire_from_urls(
     row: dict[str, str], record: Mapping[str, str], initial_urls: Iterable[str],
     output_dir: Path, method: str, tasks: list[dict[str, str]], *,
@@ -981,9 +1226,9 @@ def acquire_from_urls(
         url = normalize_space(initial_url)
         if not url:
             continue
-        standard_ieee_url = ieee_pdf_url(url)
-        if standard_ieee_url and standard_ieee_url not in pending:
-            pending.append(standard_ieee_url)
+        if strict_site_for_url(url):
+            route_to_browser(row, tasks, record, url)
+            return
         if url not in pending:
             pending.append(url)
     seen: set[str] = set()
@@ -1000,6 +1245,9 @@ def acquire_from_urls(
         if url in seen:
             continue
         seen.add(url)
+        if strict_site_for_url(url):
+            route_to_browser(row, tasks, record, url)
+            return
         row.update(source_url=audit_url(url), acquisition_method=method, attempted_at=utc_now())
         try:
             validate_download_url(url, allow_local=allow_local_urls)
@@ -1010,17 +1258,17 @@ def acquire_from_urls(
             )
             final_url = normalize_space(headers.get("x-final-url", url)) or url
             validate_download_url(final_url, allow_local=allow_local_urls)
+            if strict_site_for_url(final_url):
+                route_to_browser(row, tasks, record, final_url)
+                return
             content_type = normalized_content_type(headers)
             row.update(http_status=str(status), content_type=content_type, source_url=audit_url(final_url))
+        except BrowserHandoffError as exc:
+            route_to_browser(row, tasks, record, exc.url)
+            return
         except (OSError, DownloaderError, urllib.error.URLError, TimeoutError):
             failures.append((priority["failed"], "failed", "network-or-url-safety-failure", url))
             continue
-
-        requested_is_ieee = _ieee_url(url) is not None
-        final_is_ieee = _ieee_url(final_url) is not None
-        if requested_is_ieee and not ieee_redirect_is_bound(url, final_url):
-            failures.append((priority["failed"], "failed", "publisher-route-mismatch", url))
-            break
 
         classification, reason_code = classify_response(status, headers, data)
         if 200 <= status < 300 and content_type == "application/pdf" and data.startswith(b"%PDF-"):
@@ -1038,14 +1286,11 @@ def acquire_from_urls(
 
         discovered: list[str] = []
         if 200 <= status < 300 and ("html" in content_type or data.lstrip().startswith(b"<")):
-            if requested_is_ieee or final_is_ieee:
-                discovered.extend(ieee_embedded_pdf_urls(final_url, data))
-            else:
-                discovered.extend(discover_pdf_urls(final_url, data))
-        ieee_url = ieee_pdf_url(final_url, data)
-        if ieee_url and ieee_url not in seen:
-            discovered.append(ieee_url)
+            discovered.extend(discover_pdf_urls(final_url, data))
         for candidate in reversed(discovered):
+            if strict_site_for_url(candidate):
+                route_to_browser(row, tasks, record, candidate)
+                return
             if candidate not in seen and candidate not in pending:
                 pending.insert(0, candidate)
 
@@ -1089,8 +1334,6 @@ def execute_workspace(
     basis = workspace_basis(output_dir, status)
     if authorization.get("basis_sha256") != basis:
         raise DownloaderError("download authorization is stale because workspace inputs changed")
-    access_mode = str(authorization["access_mode"])
-
     ledger_path = Path(str(status["source_ledger"]))
     queue_text = str(status.get("source_queue", ""))
     queue_path = Path(queue_text) if queue_text else None
@@ -1098,12 +1341,15 @@ def execute_workspace(
     record_map = {record["record_id"]: record for record in records}
     finder_queue = load_finder_queue(queue_path)
     rows, tasks = load_workspace(output_dir)
+    oa_source_status: dict[str, dict[str, dict[str, object]]] = {}
 
     for row in rows:
         record = record_map.get(row["record_id"])
         if record is None:
             raise DownloaderError(f"planned record is absent from Finder ledger: {row['record_id']}")
         if row["finder_decision"] != "include":
+            continue
+        if row.get("reason_code") == "browser-handoff-required":
             continue
 
         existing = normalize_space(record.get("fulltext_path", ""))
@@ -1124,31 +1370,61 @@ def execute_workspace(
                     apply_terminal_failure(row, tasks, record, "failed", "invalid-finder-fulltext", "")
                     continue
 
+        queued = finder_queue.get(row["record_id"], {})
         pdf_url = normalize_space(record.get("pdf_url", ""))
-        if pdf_url and is_open_access(row["oa_status"]):
+        article_url = normalize_space(queued.get("pdf_url", "")) or pdf_url
+        doi_url = "https://doi.org/" + row["doi"] if row["doi"] else ""
+        if strict_site_for_url(article_url):
+            route_to_browser(row, tasks, record, article_url)
+            continue
+
+        candidates: list[dict[str, str]] = []
+        if article_url and finder_confirms_public_pdf(record, queued):
+            _append_candidate(candidates, article_url, "finder", "confirmed-public-url")
+            oa_source_status[row["record_id"]] = {
+                "finder": {
+                    "status": "success" if candidates else "failed",
+                    "candidate_count": len(candidates),
+                    "reason": "" if candidates else "unsafe-or-invalid-public-url",
+                }
+            }
+        else:
+            candidates, source_state = resolve_oa_candidates(
+                record, http_get, allow_local_urls=allow_local_urls
+            )
+            oa_source_status[row["record_id"]] = source_state
+
+        cli_candidates = [candidate for candidate in candidates if not strict_site_for_url(candidate["url"])]
+        browser_candidates = [candidate for candidate in candidates if strict_site_for_url(candidate["url"])]
+        if cli_candidates:
             acquire_from_urls(
-                row, record, [pdf_url], output_dir, "oa-download", tasks,
+                row, record, [candidate["url"] for candidate in cli_candidates],
+                output_dir, "oa-download", tasks,
                 min_bytes=min_bytes, max_bytes=max_bytes, http_get=http_get,
                 allow_local_urls=allow_local_urls,
+            )
+            if row["status"] in {"acquired", "needs-human-review"}:
+                continue
+            if not browser_candidates:
+                continue
+
+        if browser_candidates:
+            route_to_browser(
+                row,
+                tasks,
+                record,
+                doi_url or article_url or browser_candidates[0]["url"],
+                reason="OA metadata points to a strict publisher site; continue in Browser",
             )
             continue
 
-        queued = finder_queue.get(row["record_id"], {})
-        article_url = normalize_space(queued.get("pdf_url", "")) or pdf_url
-        doi_url = "https://doi.org/" + row["doi"] if row["doi"] else ""
-        if access_mode == "institution-network-direct":
-            acquire_from_urls(
-                row, record, [article_url, doi_url], output_dir, "institution-network-direct", tasks,
-                min_bytes=min_bytes, max_bytes=max_bytes, http_get=http_get,
-                allow_local_urls=allow_local_urls,
-            )
-        else:
-            reason = "Institution-network direct retrieval was not authorized for this task"
-            row.update(
-                status="manual-required", access_status="not-attempted",
-                reason_code="institution-network-not-authorized", status_reason=reason,
-            )
-            append_manual_task(tasks, record, "institution-network-direct", article_url or doi_url, reason)
+        route_to_browser(
+            row,
+            tasks,
+            record,
+            article_url or doi_url,
+            reason="No verified OA PDF was found; continue in an authorized Browser session",
+        )
 
     write_csv(output_dir / "01-download-ledger.csv", DOWNLOAD_FIELDS, rows)
     write_csv(output_dir / "02-manual-queue.csv", MANUAL_FIELDS, tasks)
@@ -1159,6 +1435,8 @@ def execute_workspace(
             "lifecycle_state": "complete",
             "completion_state": "complete-with-limitations" if limitations else "complete",
             "completed_at": utc_now(),
+            "effective_access_mode": "oa-only",
+            "oa_source_status": oa_source_status,
         },
     )
     return rows, tasks
@@ -1230,11 +1508,14 @@ def import_pdf(
     min_bytes: int = 1024,
     max_bytes: int = 100 * 1024 * 1024,
     replace: bool = False,
+    method: str = "manual-import",
 ) -> dict[str, str]:
     if min_bytes < 1 or max_bytes < min_bytes:
         raise DownloaderError("size limits must satisfy 1 <= min-bytes <= max-bytes")
     if not pdf_path.is_file():
         raise DownloaderError(f"PDF file not found: {pdf_path}")
+    if method not in {"manual-import", "browser-assisted-manual"}:
+        raise DownloaderError("import method must be manual-import or browser-assisted-manual")
     data = pdf_path.read_bytes()
     download_fields, rows = read_csv(output_dir / "01-download-ledger.csv")
     manual_fields, tasks = read_csv(output_dir / "02-manual-queue.csv")
@@ -1242,7 +1523,7 @@ def import_pdf(
     target = output_dir / "papers" / safe_filename(row["record_id"])
     if target.exists() and hashlib.sha256(target.read_bytes()).digest() != hashlib.sha256(data).digest() and not replace:
         raise DownloaderError(f"a different file already exists for {row['record_id']}; use --replace to replace it")
-    identity = set_pdf_result(row, data, output_dir, "manual-import", "", min_bytes, max_bytes)
+    identity = set_pdf_result(row, data, output_dir, method, "", min_bytes, max_bytes)
     for task in tasks:
         if task["record_id"] == row["record_id"]:
             task["status"] = "imported" if identity in {"verified-doi", "verified-title"} else "needs-human-review"
@@ -1343,11 +1624,47 @@ def validate_workspace(output_dir: Path, *, completion: bool = False) -> list[st
                 issues.append(f"download status has stale {key}")
         if status.get("schema_version") != contract_version:
             issues.append("download status schema does not match ledger schema")
+        if (
+            contract_version == DOWNLOADER_SCHEMA_VERSION
+            and status.get("strict_sites_sha256")
+            and status.get("strict_sites_sha256") != file_sha256(STRICT_SITES_PATH)
+        ):
+            issues.append("download status strict-site policy hash is stale")
+        source_status = status.get("oa_source_status", {})
+        if isinstance(source_status, dict):
+            for record_id, sources in source_status.items():
+                if not isinstance(sources, dict):
+                    issues.append(f"download status has invalid OA source state for {record_id}")
+                    continue
+                for source, source_value in sources.items():
+                    if not isinstance(source_value, dict) or source_value.get("status") not in OA_SOURCE_STATUSES:
+                        issues.append(f"download status has invalid OA source state for {record_id}/{source}")
+        else:
+            issues.append("download status oa_source_status must be an object")
         if completion and contract_version == DOWNLOADER_SCHEMA_VERSION:
             if status.get("completion_state") not in {"complete", "complete-with-limitations"}:
                 issues.append("download workspace has not completed its authorized run")
     except (OSError, json.JSONDecodeError) as exc:
         issues.append(f"download status is invalid: {exc}")
+    delegation_path = output_dir / "04-delegation-plan.json"
+    if delegation_path.is_file():
+        try:
+            plan = json.loads(delegation_path.read_text(encoding="utf-8"))
+            batches = plan.get("batches", [])
+            if (
+                plan.get("schema_version") != "1.0"
+                or plan.get("delegate_model") != "gpt-5.6-luna"
+                or plan.get("max_concurrency") != MAX_LUNA_CONCURRENCY
+                or plan.get("single_paper_delegation") is not False
+                or not isinstance(batches, list)
+            ):
+                issues.append("delegation plan does not match the v0.3.2 contract")
+            for batch in batches if isinstance(batches, list) else []:
+                count = batch.get("record_count") if isinstance(batch, dict) else None
+                if not isinstance(count, int) or not MIN_LUNA_BATCH_SIZE <= count <= MAX_LUNA_BATCH_SIZE:
+                    issues.append("delegation plan contains an invalid batch")
+        except (OSError, json.JSONDecodeError) as exc:
+            issues.append(f"delegation plan is invalid: {exc}")
     return issues
 
 
@@ -1361,6 +1678,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan.add_argument("--download-queue", type=Path)
     plan.add_argument("--workflow-consent", type=Path)
     plan.add_argument("--output-dir", type=Path, required=True)
+    plan.add_argument("--luna-batch-size", type=int, default=DEFAULT_LUNA_BATCH_SIZE)
 
     authorize = subparsers.add_parser("authorize", help="authorize one task-local retrieval mode")
     authorize.add_argument("--output-dir", type=Path, required=True)
@@ -1383,6 +1701,11 @@ def build_parser() -> argparse.ArgumentParser:
     import_command.add_argument("--min-bytes", type=int, default=1024)
     import_command.add_argument("--max-bytes", type=int, default=100 * 1024 * 1024)
     import_command.add_argument("--replace", action="store_true")
+    import_command.add_argument(
+        "--method",
+        choices=("manual-import", "browser-assisted-manual"),
+        default="manual-import",
+    )
 
     validate = subparsers.add_parser("validate", help="validate a download workspace")
     validate.add_argument("--output-dir", type=Path, required=True)
@@ -1412,6 +1735,7 @@ def main(argv: list[str] | None = None) -> int:
             rows, tasks = plan_workspace(
                 ledger, queue, args.output_dir,
                 workflow_consent_path=consent,
+                luna_batch_size=args.luna_batch_size,
             )
             print(f"download plan: {args.output_dir}")
             print(f"records={len(rows)} initial_manual={len(tasks)}")
@@ -1444,6 +1768,7 @@ def main(argv: list[str] | None = None) -> int:
                 min_bytes=args.min_bytes,
                 max_bytes=args.max_bytes,
                 replace=args.replace,
+                method=args.method,
             )
             print(f"{row['record_id']}: {row['status']} ({row['identity_status']})")
             return 0

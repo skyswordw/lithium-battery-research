@@ -1,40 +1,36 @@
 # Access Policy
 
-## Authorization Gate
+## Authorization
 
-`plan` is offline. Before `run`, require one task-local authorization:
+`plan` is offline. Require task-local `oa-only` authorization before `run`. Bind authorization to Finder inputs, workflow consent, Downloader plan artifacts, and the strict-site policy. A changed input or policy invalidates authorization before a request.
 
-- `oa-only`: request only declared OA PDF URLs;
-- `institution-network-direct`: also try no-credential standard publisher routes through the current network.
+`institution-network-direct` is readable for schema 1.1 compatibility but has effective mode `oa-only`. It must not trigger publisher probing.
 
-Bind authorization to the Finder ledger, download queue, workflow consent, and planned artifacts. A changed input invalidates authorization before any request.
+## OA Automation
 
-## Automatic Acquisition
-
-Automatically request a file only when all applicable conditions hold:
+Automatically request a candidate only when all conditions hold:
 
 - Finder decision is `include`;
-- the route is OA or the user confirmed institution-network direct access;
+- Unpaywall, OpenAlex, PMC, arXiv, explicit publisher OA metadata, or Finder confirms the public route;
 - the URL is public HTTP(S), without credentials or sensitive authentication parameters;
-- the response is a PDF rather than an access-control or HTML page.
+- the URL and every redirect avoid [strict-sites.json](strict-sites.json);
+- HTTP 2xx, `application/pdf`, size, `%PDF-`, DOI or title identity, and SHA-256 pass.
 
-Send only a descriptive `User-Agent` and `Accept`. Do not send cookies, authorization headers, stored browser state, referrer credentials, or tokens. Validate every redirect before following it. Reject local, private, link-local, loopback, credential-bearing, and sensitive-query targets unless the local-address exception is enabled only in tests.
+Send only `Accept` and `User-Agent`. Do not inherit system proxy, PAC, explicit proxy, cookies, authorization headers, browser state, or tokens. Record source health separately from zero results.
 
-For publisher discovery, use public DOI resolution, citation PDF metadata, standard PDF links, and a narrow IEEE record adapter. For IEEE, request the public `stamp/stamp.jsp` container first and accept only a same-host embedded `stampPDF` URL carrying the same article number. Do not guess hidden endpoints or continue after a login, CAPTCHA, WAF, or access challenge. A failed network probe means entitlement is unknown, not that the institution lacks a subscription.
+## Browser Handoff
 
-## Manual Acquisition
+Create `access_route=browser-required`, `access_status=interactive-login-required`, `status=manual-required`, and `reason_code=browser-handoff-required` for configured strict sites or when no verified OA PDF is available.
 
-Create a manual task for `interactive-login-required`, `access-challenge`, `not-entitled-or-unknown`, `failed`, screening resolution, or identity review. The task may retain a sanitized public article URL, DOI, and reason. It must not contain query parameters, credentials, session identifiers, authentication URLs, or instructions to defeat access controls.
+Use only the current authorized Codex Browser session. Inspect rendered citation metadata and visible PDF actions. Never export session state, write an authentication URL into artifacts, fill passwords, or automate CAPTCHA/WAF/Turnstile/slider handling. Pause for the user at a challenge. Import the resulting file with `method=browser-assisted-manual`.
 
-The researcher decides whether access is permitted and performs any interactive retrieval. Import the resulting PDF through the CLI so its mapping and checksum remain auditable.
+Browser handoff means entitlement is unknown until normal interactive access succeeds. Do not claim that an institution does or does not subscribe.
 
 ## Validation
 
-Treat these as separate gates:
+Keep PDF validity and paper identity separate:
 
-1. `validation_status=valid-pdf`: signature and configured size limits pass.
+1. `validation_status=valid-pdf`: signature and configured size pass.
 2. `identity_status=verified-doi|verified-title`: content maps to the Finder record.
 
-A response that passes the first gate but not the second remains `needs-human-review` and is not retained in `papers/`. A conflicting DOI requires manual review even when title words appear to match.
-
-For an automatic acquisition, also require HTTP 2xx and `Content-Type: application/pdf`. HTML, empty challenges, and PDF-signature bytes under another media type are never saved as successful files.
+Only both gates together may produce `acquired`. Identity conflicts and unclear files remain outside `papers/` and require review.

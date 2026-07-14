@@ -144,7 +144,7 @@ class DownloaderTests(unittest.TestCase):
             "title": rows[0]["title"],
             "doi": rows[0]["doi"],
             "journal": rows[0]["journal"],
-            "pdf_url": "https://example.test/article",
+            "pdf_url": "https://www.sciencedirect.com/science/article/pii/test",
             "access_route": "institution-authorized-or-manual",
             "queue_reason": "No OA PDF",
             "status": "pending",
@@ -159,7 +159,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual(["manual-required", "manual-required", "not-eligible"], [row["status"] for row in download_rows])
         self.assertEqual(2, len(tasks))
         self.assertEqual(
-            {"institution-network-direct", "screening-review"},
+            {"browser-required", "screening-review"},
             {task["access_route"] for task in tasks},
         )
         self.assertEqual([], downloader.validate_workspace(self.output))
@@ -229,7 +229,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertNotIn("secret", (other / "01-download-ledger.csv").read_text(encoding="utf-8"))
 
     def test_manual_import_updates_mapping_and_queue(self) -> None:
-        row = finder_row(oa_status="closed", pdf_url="")
+        row = finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")
         self.write_finder([row])
         downloader.run_workspace(
             self.finder / "02-paper-ledger.csv",
@@ -245,7 +245,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual([], downloader.validate_workspace(self.output))
 
     def test_wrong_manual_pdf_requires_identity_review(self) -> None:
-        row = finder_row(oa_status="closed", pdf_url="")
+        row = finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")
         self.write_finder([row])
         downloader.run_workspace(self.finder / "02-paper-ledger.csv", None, self.output)
         supplied = self.root / "wrong.pdf"
@@ -270,7 +270,7 @@ class DownloaderTests(unittest.TestCase):
             finder_row(record_id="second", doi="10.1234/second", title="Battery cooling experiment"),
         ]
         for row in rows:
-            row.update(oa_status="closed", pdf_url="")
+            row.update(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")
         self.write_finder(rows)
         downloader.run_workspace(self.finder / "02-paper-ledger.csv", None, self.output)
         supplied = self.root / "supplied.pdf"
@@ -302,7 +302,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertTrue(any("sha256" in issue for issue in issues))
 
     def test_status_json_contains_only_auditable_counts(self) -> None:
-        self.write_finder([finder_row(oa_status="closed", pdf_url="")])
+        self.write_finder([finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")])
         downloader.run_workspace(self.finder / "02-paper-ledger.csv", None, self.output)
         status = json.loads((self.output / "03-download-status.json").read_text(encoding="utf-8"))
         self.assertEqual("1.1", status["schema_version"])
@@ -374,7 +374,7 @@ class DownloaderTests(unittest.TestCase):
             )
         self.assertEqual([], calls)
 
-    def test_institution_network_ieee_standard_flow_acquires_pdf(self) -> None:
+    def test_ieee_is_routed_to_browser_without_cli_request(self) -> None:
         doi = "10.1109/tte.2020.3028475"
         title = "Low-Temperature Separating Lithium-Ion Battery Interfacial Polarization"
         row = finder_row(doi=doi, title=title, oa_status="closed", pdf_url="")
@@ -392,71 +392,24 @@ class DownloaderTests(unittest.TestCase):
             workflow_consent_path=self.write_consent(),
             allow_local_urls=True,
         )
-        downloader.authorize_workspace(self.output, "institution-network-direct")
-        container = "https://ieeexplore.ieee.org/stamp/stamp.jsp?tp=&arnumber=1234567"
-        embedded = "https://ieeexplore.ieee.org/stampPDF/getPDF.jsp?tp=&arnumber=1234567"
+        downloader.authorize_workspace(self.output, "oa-only")
         calls: list[str] = []
 
-        def fake_get(url, headers, max_bytes):
+        def forbidden_get(url, headers, max_bytes):
             calls.append(url)
-            self.assertEqual({"Accept", "User-Agent"}, set(headers))
-            if url == container:
-                body = f'<html><iframe src="{embedded}"></iframe></html>'.encode()
-                return 200, {"content-type": "text/html", "x-final-url": url}, body
-            if url == embedded:
-                return 200, {"content-type": "application/pdf", "x-final-url": url}, pdf_bytes(doi, title)
-            self.fail(f"unexpected request: {url}")
+            raise AssertionError("strict publisher must not be requested by CLI")
 
         rows, tasks = downloader.execute_workspace(
-            self.output, http_get=fake_get, allow_local_urls=True
+            self.output, http_get=forbidden_get, allow_local_urls=True
         )
-        self.assertEqual("acquired", rows[0]["status"])
-        self.assertEqual("institution-network-direct", rows[0]["access_status"])
-        self.assertEqual("200", rows[0]["http_status"])
-        self.assertEqual("application/pdf", rows[0]["content_type"])
-        self.assertEqual("acquired-institution-network-direct", rows[0]["reason_code"])
-        self.assertEqual([], tasks)
-        self.assertEqual(2, len(calls))
-        self.assertNotIn(article, calls)
+        self.assertEqual([], calls)
+        self.assertEqual("manual-required", rows[0]["status"])
+        self.assertEqual("interactive-login-required", rows[0]["access_status"])
+        self.assertEqual("browser-handoff-required", rows[0]["reason_code"])
+        self.assertEqual("browser-required", tasks[0]["access_route"])
         self.assertEqual([], downloader.validate_workspace(self.output, completion=True))
 
-    def test_ieee_202_challenge_does_not_continue_to_pdf_endpoint(self) -> None:
-        doi = "10.1109/tte.2020.3028475"
-        row = finder_row(doi=doi, oa_status="closed", pdf_url="")
-        doi_url = "https://doi.org/" + doi
-        self.write_finder([row], [{
-            "record_id": row["record_id"], "title": row["title"], "doi": doi,
-            "journal": row["journal"], "pdf_url": doi_url,
-            "access_route": "institution-authorized-or-manual",
-            "queue_reason": "No OA PDF", "status": "pending",
-        }])
-        downloader.plan_workspace(
-            self.finder / "02-paper-ledger.csv",
-            self.finder / "03-download-queue.csv",
-            self.output,
-            workflow_consent_path=self.write_consent(),
-            allow_local_urls=True,
-        )
-        downloader.authorize_workspace(self.output, "institution-network-direct")
-        calls: list[str] = []
-
-        def challenge(url, _headers, _max_bytes):
-            calls.append(url)
-            return 202, {
-                "content-type": "text/html",
-                "x-final-url": "https://ieeexplore.ieee.org/document/9214912",
-            }, b""
-
-        rows, tasks = downloader.execute_workspace(
-            self.output, http_get=challenge, allow_local_urls=True
-        )
-        self.assertEqual([doi_url], calls)
-        self.assertEqual("access-challenge", rows[0]["access_status"])
-        self.assertEqual("manual-required", rows[0]["status"])
-        self.assertEqual("access-challenge", tasks[0]["access_route"])
-        self.assertEqual([], list((self.output / "papers").iterdir()))
-
-    def test_sciencedirect_403_stops_and_does_not_infer_subscription(self) -> None:
+    def test_sciencedirect_is_routed_to_browser_without_cli_request(self) -> None:
         article = "https://www.sciencedirect.com/science/article/pii/S0306261918312345"
         row = finder_row(doi="10.1016/j.apenergy.2018.08.070", oa_status="closed", pdf_url="")
         self.write_finder([row], [{
@@ -475,19 +428,185 @@ class DownloaderTests(unittest.TestCase):
         downloader.authorize_workspace(self.output, "institution-network-direct")
         calls = []
 
-        def fake_get(url, headers, max_bytes):
+        def forbidden_get(url, headers, max_bytes):
             calls.append(url)
-            return 403, {"content-type": "text/html", "x-final-url": url}, b"Access denied"
+            raise AssertionError("strict publisher must not be requested by CLI")
 
         rows, tasks = downloader.execute_workspace(
-            self.output, http_get=fake_get, allow_local_urls=True
+            self.output, http_get=forbidden_get, allow_local_urls=True
         )
-        self.assertEqual([article], calls)
-        self.assertEqual("access-challenge", rows[0]["access_status"])
+        self.assertEqual([], calls)
+        self.assertEqual("interactive-login-required", rows[0]["access_status"])
         self.assertEqual("manual-required", rows[0]["status"])
         self.assertNotIn("not subscribed", rows[0]["status_reason"].casefold())
-        self.assertEqual("access-challenge", tasks[0]["access_route"])
+        self.assertEqual("browser-required", tasks[0]["access_route"])
         self.assertEqual([], list((self.output / "papers").iterdir()))
+
+    def test_browser_metadata_is_normalized_without_session_state(self) -> None:
+        body = b'''<html><head>
+          <meta name="citation_title" content="Low-temperature battery heating">
+          <meta content="https://doi.org/10.1234/OPEN.1" name="citation_doi">
+          <meta name="citation_pdf_url" content="https://publisher.test/paper.pdf?session=secret">
+        </head></html>'''
+        metadata = downloader.extract_citation_metadata(body)
+        self.assertEqual("Low-temperature battery heating", metadata["citation_title"])
+        self.assertEqual("10.1234/open.1", metadata["citation_doi"])
+        self.assertEqual("https://publisher.test/paper.pdf", metadata["citation_pdf_url"])
+        self.assertNotIn("secret", json.dumps(metadata))
+
+    def test_browser_download_import_records_assisted_method(self) -> None:
+        row = finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")
+        self.write_finder([row])
+        downloader.run_workspace(
+            self.finder / "02-paper-ledger.csv", None, self.output,
+            http_get=lambda *_: (_ for _ in ()).throw(AssertionError("no strict-site request")),
+            allow_local_urls=True,
+        )
+        supplied = self.root / "browser.pdf"
+        supplied.write_bytes(pdf_bytes())
+        result = downloader.import_pdf(
+            self.output, supplied, record_id="paper-open", method="browser-assisted-manual"
+        )
+        self.assertEqual("acquired", result["status"])
+        self.assertEqual("browser-assisted-manual", result["acquisition_method"])
+
+    def test_openalex_oa_candidate_is_downloaded_and_source_state_recorded(self) -> None:
+        row = finder_row(oa_status="closed", pdf_url="")
+        self.write_finder([row])
+        downloader.plan_workspace(
+            self.finder / "02-paper-ledger.csv", None, self.output,
+            workflow_consent_path=self.write_consent(), allow_local_urls=True,
+        )
+        downloader.authorize_workspace(self.output, "oa-only")
+        calls: list[str] = []
+
+        def transport(url, _headers, _max_bytes):
+            calls.append(url)
+            if "api.openalex.org/works/" in url:
+                payload = {
+                    "best_oa_location": {
+                        "is_oa": True,
+                        "pdf_url": "https://repository.test/open.pdf",
+                    },
+                    "locations": [],
+                }
+                return 200, {"content-type": "application/json", "x-final-url": url}, json.dumps(payload).encode()
+            if "europepmc" in url:
+                payload = {"resultList": {"result": []}}
+                return 200, {"content-type": "application/json", "x-final-url": url}, json.dumps(payload).encode()
+            if "export.arxiv.org" in url:
+                return 200, {"content-type": "application/atom+xml", "x-final-url": url}, b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+            if url == "https://repository.test/open.pdf":
+                return 200, {"content-type": "application/pdf", "x-final-url": url}, pdf_bytes()
+            self.fail(f"unexpected request: {url}")
+
+        rows, _ = downloader.execute_workspace(
+            self.output, http_get=transport, allow_local_urls=True
+        )
+        self.assertEqual("acquired", rows[0]["status"])
+        status = json.loads((self.output / "03-download-status.json").read_text(encoding="utf-8"))
+        self.assertEqual("success", status["oa_source_status"]["paper-open"]["openalex"]["status"])
+        self.assertIn("https://repository.test/open.pdf", calls)
+
+    def test_finder_confirmed_oa_page_can_declare_pdf_metadata(self) -> None:
+        article = "https://publisher.test/article"
+        pdf = "https://publisher.test/article.pdf"
+        self.write_finder([finder_row(pdf_url=article, oa_status="open")])
+
+        def transport(url, _headers, _max_bytes):
+            if url == article:
+                body = f'<meta name="citation_pdf_url" content="{pdf}">'.encode()
+                return 200, {"content-type": "text/html", "x-final-url": url}, body
+            if url == pdf:
+                return 200, {"content-type": "application/pdf", "x-final-url": url}, pdf_bytes()
+            self.fail(f"unexpected request: {url}")
+
+        rows, _ = downloader.run_workspace(
+            self.finder / "02-paper-ledger.csv",
+            None,
+            self.output,
+            http_get=transport,
+            allow_local_urls=True,
+        )
+        self.assertEqual("acquired", rows[0]["status"])
+        self.assertEqual("https://publisher.test/article.pdf", rows[0]["source_url"])
+
+    def test_luna_batch_plan_uses_batches_only_for_ten_or_more_papers(self) -> None:
+        records = [finder_row(record_id=f"paper-{index:02d}") for index in range(25)]
+        plan = downloader.build_delegation_plan(records, batch_size=10)
+        self.assertEqual("gpt-5.6-luna", plan["delegate_model"])
+        self.assertEqual([13, 12], [batch["record_count"] for batch in plan["batches"]])
+        self.assertEqual(2, plan["max_concurrency"])
+        self.assertFalse(plan["single_paper_delegation"])
+        small = downloader.build_delegation_plan(records[:9])
+        self.assertEqual("main-agent", small["delegate_model"])
+        self.assertEqual([], small["batches"])
+
+    def test_pmc_and_arxiv_resolvers_return_public_pdf_candidates(self) -> None:
+        record = finder_row()
+
+        def pmc_transport(url, _headers, _max_bytes):
+            if "api.openalex.org" in url:
+                return 200, {"content-type": "application/json"}, b'{}'
+            if "europepmc" in url:
+                payload = {"resultList": {"result": [{"doi": record["doi"], "pmcid": "PMC12345"}]}}
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode()
+            if "oa.fcgi" in url:
+                body = b'<OA><records><record><link format="pdf" href="ftp://ftp.ncbi.nlm.nih.gov/pub/pmc/test.pdf"/></record></records></OA>'
+                return 200, {"content-type": "application/xml"}, body
+            if "export.arxiv.org" in url:
+                return 200, {"content-type": "application/atom+xml"}, b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+            self.fail(f"unexpected request: {url}")
+
+        candidates, states = downloader.resolve_oa_candidates(
+            record, pmc_transport, allow_local_urls=True
+        )
+        self.assertEqual("https://ftp.ncbi.nlm.nih.gov/pub/pmc/test.pdf", candidates[0]["url"])
+        self.assertEqual("success", states["pmc"]["status"])
+
+        def arxiv_transport(url, _headers, _max_bytes):
+            if "api.openalex.org" in url:
+                return 200, {"content-type": "application/json"}, b'{}'
+            if "europepmc" in url:
+                return 200, {"content-type": "application/json"}, b'{"resultList":{"result":[]}}'
+            if "export.arxiv.org" in url:
+                body = b'<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>http://arxiv.org/abs/2401.01234v2</id></entry></feed>'
+                return 200, {"content-type": "application/atom+xml"}, body
+            self.fail(f"unexpected request: {url}")
+
+        candidates, states = downloader.resolve_oa_candidates(
+            record, arxiv_transport, allow_local_urls=True
+        )
+        self.assertEqual("https://arxiv.org/pdf/2401.01234v2", candidates[0]["url"])
+        self.assertEqual("success", states["arxiv"]["status"])
+
+    def test_unpaywall_resolver_requires_configuration_and_accepts_oa_pdf(self) -> None:
+        record = finder_row()
+
+        def transport(url, _headers, _max_bytes):
+            if "api.unpaywall.org" in url:
+                payload = {
+                    "is_oa": True,
+                    "best_oa_location": {"url_for_pdf": "https://repository.test/unpaywall.pdf"},
+                    "oa_locations": [],
+                }
+                return 200, {"content-type": "application/json"}, json.dumps(payload).encode()
+            if "api.openalex.org" in url:
+                return 200, {"content-type": "application/json"}, b'{}'
+            if "europepmc" in url:
+                return 200, {"content-type": "application/json"}, b'{"resultList":{"result":[]}}'
+            if "export.arxiv.org" in url:
+                return 200, {"content-type": "application/atom+xml"}, b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+            self.fail(f"unexpected request: {url}")
+
+        candidates, states = downloader.resolve_oa_candidates(
+            record,
+            transport,
+            unpaywall_email="researcher@example.org",
+            allow_local_urls=True,
+        )
+        self.assertEqual("https://repository.test/unpaywall.pdf", candidates[0]["url"])
+        self.assertEqual("success", states["unpaywall"]["status"])
 
     def test_sensitive_url_is_rejected_and_not_requested(self) -> None:
         self.write_finder([finder_row(pdf_url="https://example.test/open.pdf?token=secret")])
@@ -506,7 +625,8 @@ class DownloaderTests(unittest.TestCase):
             self.output, http_get=fake_get, allow_local_urls=True
         )
         self.assertEqual([], calls)
-        self.assertEqual("failed", rows[0]["access_status"])
+        self.assertEqual("interactive-login-required", rows[0]["access_status"])
+        self.assertEqual("browser-handoff-required", rows[0]["reason_code"])
         artifacts = "".join(
             path.read_text(encoding="utf-8", errors="ignore")
             for path in self.output.iterdir() if path.is_file()
@@ -554,7 +674,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertEqual([], list((self.output / "papers").iterdir()))
 
     def test_legacy_1_0_workspace_validates_and_imports_without_migration(self) -> None:
-        self.write_finder([finder_row(oa_status="closed", pdf_url="")])
+        self.write_finder([finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")])
         downloader.run_workspace(
             self.finder / "02-paper-ledger.csv", None, self.output
         )
@@ -597,7 +717,7 @@ class DownloaderTests(unittest.TestCase):
         self.assertIn("plan, authorize, then run", run.stderr)
 
     def test_cli_run_import_and_validate_round_trip(self) -> None:
-        self.write_finder([finder_row(oa_status="closed", pdf_url="")])
+        self.write_finder([finder_row(oa_status="closed", pdf_url="https://ieeexplore.ieee.org/document/1234567")])
         self.write_consent()
         planned = subprocess.run(
             [

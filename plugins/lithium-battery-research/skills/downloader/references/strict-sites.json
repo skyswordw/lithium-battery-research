@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "sites": [
+    {
+      "host": "ieeexplore.ieee.org",
+      "route": "browser"
+    },
+    {
+      "host": "sciencedirect.com",
+      "include_subdomains": true,
+      "route": "browser"
+    },
+    {
+      "host": "linkinghub.elsevier.com",
+      "route": "browser"
+    }
+  ]
+}

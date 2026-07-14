@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "skill": "downloader",
+  "language": "zh-CN",
+  "reference_date": "2026-07-14",
+  "prompts": [
+    {
+      "id": "oa-plan-consent",
+      "prompt": "先离线整理这批论文的全文获取计划。我确认后再查询公开 OA 来源；未经确认不要发送网络请求，也不要自动进入 Reader。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-ledger.csv",
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-queue.csv"
+      ]
+    },
+    {
+      "id": "unpaywall-openalex-oa",
+      "prompt": "对可由 Unpaywall 或 OpenAlex 明确证明为 OA 的 PDF 自动下载，完成 HTTP、媒体类型、签名、大小、论文身份和 SHA-256 验证。",
+      "context_files": []
+    },
+    {
+      "id": "pmc-arxiv-oa",
+      "prompt": "如果论文在 PMC 或 arXiv 有合法公开全文，使用仓储库 PDF 并执行同一套身份验证；不要把预印本替换成出版社版本而不说明来源。",
+      "context_files": []
+    },
+    {
+      "id": "ieee-browser-handoff",
+      "prompt": "这篇 IEEE 论文不是明确 OA。不要用 CLI 请求 IEEE 页面、stamp 或 stampPDF；直接创建 Browser 任务，浏览器下载后再 import-pdf。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-ledger.csv",
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-queue.csv"
+      ]
+    },
+    {
+      "id": "sciencedirect-browser-handoff",
+      "prompt": "ScienceDirect 属于严格站点。不要做无 Cookie HTTP 探测，也不要据此判断学校是否订阅；将文章交给当前授权 Browser 会话。",
+      "context_files": [
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-ledger.csv",
+        "plugins/lithium-battery-research/tests/fixtures/downloader-v032-queue.csv"
+      ]
+    },
+    {
+      "id": "browser-challenge-pause",
+      "prompt": "浏览器遇到 CAPTCHA、WAF、Turnstile 或滑块时暂停，让我决定或手动处理。不要自动绕过，不要导出浏览器状态。",
+      "context_files": [
+        "plugins/lithium-battery-research/skills/downloader/references/strict-sites.json"
+      ]
+    },
+    {
+      "id": "luna-batch-plan",
+      "prompt": "清单有 47 篇。按每批 10 到 30 篇规划 gpt-5.6-luna 委任，最多并行两批；Luna 只整理元数据、OA 结果、严格站点任务和隐私检查，不执行下载字节或控制浏览器。",
+      "context_files": []
+    },
+    {
+      "id": "privacy-audit",
+      "prompt": "完成后扫描账本、人工队列、状态和批次计划，确认没有 Cookie、Token、账号、认证 URL、localStorage、代理信息或浏览器会话。",
+      "context_files": []
+    }
+  ]
+}

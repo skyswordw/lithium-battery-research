@@ -1,6 +1,6 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Plan, find, screen, acquire, cite, read, compare, and track lithium-battery research papers with reproducible search protocols and traceable evidence policies.",
   "author": {
     "name": "Lithium Battery Research Maintainers"

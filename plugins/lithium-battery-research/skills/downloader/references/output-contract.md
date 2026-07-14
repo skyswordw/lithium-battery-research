@@ -1,6 +1,6 @@
 # Output Contract
 
-Downloader creates exactly these top-level artifacts:
+Downloader creates these required top-level artifacts:
 
 ```text
 00-download-intake.md
@@ -9,6 +9,14 @@ Downloader creates exactly these top-level artifacts:
 03-download-status.json
 papers/
 ```
+
+For 10 or more included records, Downloader may also create:
+
+```text
+04-delegation-plan.json
+```
+
+This optional artifact uses schema 1.0, groups 10-30 record IDs per requested batch where possible, caps concurrency at two, and assigns only metadata and audit work to `gpt-5.6-luna`. It is not required when validating legacy schema 1.1 workspaces.
 
 ## Download Ledger
 
@@ -35,7 +43,7 @@ failed
 not-attempted
 ```
 
-Access status describes the retrieval route or terminal access condition. It never asserts an institution's subscription state.
+`institution-network-direct` remains readable for existing schema 1.1 workspaces but is not emitted for new v0.3.2 acquisitions. Access status never asserts an institution's subscription state.
 
 ## Manual Queue
 
@@ -50,6 +58,6 @@ Allowed task states are `pending`, `imported`, and `needs-human-review`. This fi
 
 ## Run Status
 
-`03-download-status.json` records lifecycle and completion state, source and consent hashes, task-local authorization, input paths, counts by workflow/access/identity state, and timestamps. Authorization stores no user identity or original reply. URLs in all artifacts omit queries, fragments, and credentials.
+`03-download-status.json` records lifecycle and completion state, source and consent hashes, task-local authorization, strict-site policy hash, OA source states, input paths, counts by workflow/access/identity state, and timestamps. Authorization stores no user identity or original reply. URLs in all artifacts omit queries, fragments, and credentials.
 
 Schema 1.0 workspaces remain validatable and accept `import-pdf` without implicit migration. New `plan` commands always create schema 1.1.

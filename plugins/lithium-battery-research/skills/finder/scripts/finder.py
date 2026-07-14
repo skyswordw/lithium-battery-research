@@ -1831,7 +1831,7 @@ def write_reproducibility_artifacts(
         "journal_pool_mode": "strict-only" if strict_only else "strict-and-supplement",
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.3.1",
+        "code_version": "finder-v0.3.2",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),

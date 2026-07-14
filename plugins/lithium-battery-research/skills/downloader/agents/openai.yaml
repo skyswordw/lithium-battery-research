@@ -1,4 +1,4 @@
 interface:
   display_name: "Lithium Battery Downloader"
-  short_description: "Acquire and verify lawful battery-paper full texts"
-  default_prompt: "Use $downloader to plan and confirm lawful PDF retrieval, try approved no-credential institution-network access when permitted, and verify every full text."
+  short_description: "Acquire verified OA PDFs and route strict sites to Browser"
+  default_prompt: "Use $downloader to plan verified OA retrieval, hand strict publisher sites to the authorized Codex Browser, and validate every imported full text."

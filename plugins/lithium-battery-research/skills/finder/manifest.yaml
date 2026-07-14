@@ -1,5 +1,5 @@
 name: finder
-version: 0.3.1
+version: 0.3.2
 description: >
   Declarative workflow router for protocol-first lithium-battery literature
   discovery, import screening, and recall checks.
