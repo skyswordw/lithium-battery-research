@@ -1,0 +1,43 @@
+name: reader
+version: 0.4.4
+description: Declarative task and source router for the lithium-battery Reader.
+
+always_load:
+  - references/evidence-policy.md
+  - references/output-contract.md
+  - references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/_shared/core/terminology-ledger.md
+  - references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/core/principles.md
+  - references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/core/workflow.md
+  - references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/core/output-contract.md
+
+axes:
+  reading_task:
+    detect: Select the explicit task, or structured when the user does not request another view.
+    values:
+      structured: static/fragments/task/structured.md
+      bilingual: static/fragments/task/bilingual.md
+      combined: static/fragments/task/combined.md
+      comparison: static/fragments/task/comparison.md
+    default: structured
+    multi: false
+  source_format:
+    detect: Select pdf-text for selectable PDFs, scanned-pdf for OCR-required PDFs, html for article pages, doi-arxiv for unresolved identifiers, and pasted-text for user-provided prose without retrievable layout. Route again after resolving an identifier.
+    values:
+      pdf-text: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/fragments/source/pdf-text.md
+      scanned-pdf: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/fragments/source/scanned-pdf.md
+      html: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/fragments/source/html.md
+      doi-arxiv: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/fragments/source/doi-arxiv.md
+      pasted-text: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/static/fragments/source/pasted-text.md
+    default: pdf-text
+    multi: true
+
+references:
+  on_demand:
+    - condition: figure or table extraction, cropping, and first-mention placement
+      path: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/references/figure-extraction.md
+    - condition: exact source-map block and output shapes
+      path: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/references/output-spec.md
+    - condition: follow-up answers grounded to exact source blocks
+      path: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/references/grounding-rules.md
+    - condition: argumentative-function labels for research reading
+      path: references/upstream/nature-skills-3f03388dc4c183ec0acc92176fcbf3f9b504041e/nature-reader/references/article-anatomy.md

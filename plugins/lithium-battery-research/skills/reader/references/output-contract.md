@@ -1,8 +1,9 @@
 # Output Contract
 
-A Reader workspace contains:
+New Reader workspaces use schema `1.1`; Reader continues to render and validate schema `1.0` records and syntheses.
 
 ```text
+index.md
 00-reader-intake.md
 01-reading-queue.csv
 02-evidence-ledger.csv
@@ -11,61 +12,63 @@ A Reader workspace contains:
 synthesis.json
 records/
 papers/
+assets/
 ```
 
-## Reading Queue
+`index.md` is the researcher entry point. It shows paper titles, conclusions, applicability, and status without exposing internal CSV/JSON details or claim IDs. The CSV ledger and JSON records remain compatibility and audit artifacts.
 
-`01-reading-queue.csv` records:
+## Record Schema 1.1
 
-```text
-paper_id,title,doi,journal,year,finder_decision,pdf_status,source_pdf,record_path,analysis_status
-```
+A record preserves the schema `1.0` metadata, PDF status, reading coverage, and nine framework dimensions. It adds:
 
-`pdf_status` is `available`, `missing`, or `invalid`. Reader includes Finder rows whose decision is `include`; other Finder decisions remain in Finder's own audit trail.
+- `reading_task`: `structured`, `bilingual`, `combined`, or `comparison`;
+- `source_format`: `pdf-text`, `scanned-pdf`, `html`, `doi-arxiv`, or `pasted-text`;
+- one canonical `source_map` containing `blocks`, `pages`, `figures`, `tables`, and `glossary`;
+- `battery_context`, `system_context`, `test_conditions`, `intervention`, `model_validation`, `outcomes`, and `evidence_maturity`.
 
-## Paper Record
-
-Each `records/<paper-id>.json` contains bibliographic metadata, source PDF status, reading coverage, and all nine framework dimensions. A dimension has:
+Each domain field is a list of values:
 
 ```json
 {
-  "summary": "Concise answer or explicit unresolved status",
-  "claims": [
-    {
-      "claim_id": "p-...-problem-01",
-      "statement": "One checkable scientific statement",
-      "evidence_scope": "full_text",
-      "support": "direct",
-      "locator": {
-        "section": "Methods",
-        "page": "5",
-        "figure": "",
-        "table": "",
-        "supplement": ""
-      },
-      "excerpt": "",
-      "confidence": "high",
-      "notes": ""
-    }
-  ],
-  "unknowns": []
+  "value": "-20",
+  "unit": "degC",
+  "status": "reported",
+  "source_ids": ["S014"]
 }
 ```
 
-Scientific claims accept only `abstract` or `full_text` evidence scopes. Abstract claims must use `Abstract` as a section locator. Full-text claims need at least one non-empty locator. `inferred` claims cannot use high confidence.
+Allowed statuses are `reported`, `derived`, `not-reported`, and `not-applicable`. Reported and derived values require source IDs. Derived values also require `formula`.
 
-## Evidence Ledger
+## Canonical Source Map
 
-`02-evidence-ledger.csv` is generated from records:
+Use stable IDs across every rendered view:
+
+- `S001`, `S002`, ... for substantive text;
+- `C001`, `C002`, ... for captions;
+- `F001`, `F002`, ... for figures;
+- `T001`, `T002`, ... for tables.
+
+Claims may use schema `1.0` locators for compatibility. New source-mapped work should add `source_ids` and domain observations must use them. The record source map is canonical; generated Markdown is a view, not another map.
+
+## Researcher Views
+
+Structured and combined paper analyses follow this order:
 
 ```text
-paper_id,dimension,claim_id,statement,evidence_scope,support,locator,excerpt,confidence,notes
+Conclusion -> Applicability boundary -> Object and conditions
+-> Method or model -> Quantitative results -> Evidence strength
+-> Significance -> Source locations -> Missing items
 ```
 
-Do not edit it directly. Edit JSON records and rerun `render`.
+Bilingual and combined views preserve paragraph-level `Original` / `Chinese` pairs. Figures and tables appear near `placed_after`, with original and Chinese captions. Missing OCR, crops, translations, or placement evidence stays in `04-human-check.md`.
 
 ## Synthesis
 
-`synthesis.json` contains `comparisons` and `gaps`. Each comparison statement must cite one or more existing claim IDs in `supporting_claim_ids` or `contradicting_claim_ids`. Rendering refuses dangling references.
+Schema `1.1` comparisons add `comparability`, `incompatible_conditions`, and `ranking`. Comparability is one of:
 
-`03-cross-paper-synthesis.md`, `04-human-check.md`, and `papers/*.md` are generated views. Regenerate them after changing records or synthesis.
+- `comparable`
+- `partially-comparable`
+- `not-comparable`
+- `insufficient-reporting`
+
+Only fully comparable conditions may be ranked. Every synthesis statement still cites existing claim IDs through `supporting_claim_ids` or `contradicting_claim_ids`.

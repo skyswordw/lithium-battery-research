@@ -28,6 +28,14 @@ Use at least one source locator for every claim:
 
 Use the smallest locator that lets another reader find the evidence. A short excerpt is optional and should remain limited to what is necessary for checking.
 
+Schema `1.1` adds canonical source-map IDs. Use `S`, `C`, `F`, or `T` IDs for new claims and every reported or derived domain value. The legacy locator object remains accepted for schema `1.0` compatibility and existing workflows.
+
+## Domain Values
+
+Battery context, system context, test conditions, intervention, model validation, outcomes, and evidence maturity use explicit value objects. Keep reported values verbatim with their units. Label calculations `derived`, include the formula, and cite the source inputs. Use `not-reported` or `not-applicable` rather than filling gaps from battery-domain expectations.
+
+Comparisons must state comparability. Chemistry, form factor, system level, temperature, protocol, C-rate, state of charge, aging state, metric definition, or validation design can make conditions incompatible. Do not rank incompatible studies.
+
 ## Nine Dimensions
 
 - `problem`: research problem, boundary, and motivation actually addressed.
