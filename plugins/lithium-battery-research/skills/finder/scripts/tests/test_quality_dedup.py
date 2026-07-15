@@ -132,6 +132,15 @@ class QualityTests(unittest.TestCase):
         self.assertEqual(result["document_type"], "research-article")
         self.assertEqual(result["confidence"], "medium")
 
+    def test_experimentally_validate_is_a_research_abstract_signal(self):
+        result = quality.classify_document_type(
+            {
+                "crossref_type": "journal-article",
+                "abstract": "We experimentally validate an internal-heating method on a battery pack.",
+            }
+        )
+        self.assertEqual("research-article", result["document_type"])
+
     def test_review_abstract_signal(self):
         result = quality.classify_document_type({"type": "article", "abstract": "This article reviews recent literature on battery heating."})
         self.assertEqual(result["document_type"], "review")

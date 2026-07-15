@@ -134,7 +134,7 @@ class ProtocolTests(unittest.TestCase):
                 "reference_date": "2026-07-14",
             }
         )
-        self.assertEqual("1.1", result["protocol_version"])
+        self.assertEqual("1.2", result["protocol_version"])
         self.assertEqual("draft", result["status"])
         self.assertEqual("needs-review", result["scope_review"]["state"])
         self.assertEqual(5, len(result["scope_review"]["questions"]))
@@ -194,6 +194,84 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(protocol.ProtocolError, "invalid answer"):
             protocol.revise_protocol(draft, {"system-level": ["vehicle"]})
 
+    def test_structured_scope_answers_enter_queries_and_topic_groups(self):
+        draft = protocol.normalize_intake(
+            {"research_question": "我的博士研究想做锂离子电池方向，请帮我找研究论文。"}
+        )
+        self.assertEqual(
+            {
+                "system-level",
+                "experimental-evidence",
+                "battery-chemistry",
+                "research-route",
+            },
+            {item["id"] for item in draft["scope_review"]["questions"]},
+        )
+        revised = protocol.revise_protocol(
+            draft,
+            {
+                "system-level": ["pack"],
+                "experimental-evidence": ["experimental-preferred"],
+                "battery-chemistry": ["lfp"],
+                "research-route": ["thermal-management", "bms"],
+            },
+        )
+        groups = {
+            group["name"]: group["terms"]
+            for kind in ("required", "optional")
+            for group in revised["concept_groups"][kind]
+        }
+        self.assertIn("lithium iron phosphate", groups["battery-chemistry"])
+        self.assertIn("LFP", groups["battery-chemistry"])
+        self.assertIn("battery pack", groups["scope-priorities"])
+        self.assertIn("thermal management", groups["scope-priorities"])
+        self.assertIn("battery management and estimation", groups["scope-priorities"])
+        compiled = " ".join(revised["compiled_queries"])
+        self.assertIn('"lithium iron phosphate"', compiled)
+        self.assertIn('"thermal management"', compiled)
+        self.assertNotEqual(draft["compiled_queries"], revised["compiled_queries"])
+        self.assertLessEqual(len(revised["compiled_queries"]), 2)
+
+    def test_mode_and_source_strategy_compatibility_matrix(self):
+        valid = (
+            ("quick", "quick"),
+            ("quick", "enhanced"),
+            ("systematic", "systematic"),
+        )
+        for mode, strategy in valid:
+            with self.subTest(mode=mode, strategy=strategy, valid=True):
+                intake = systematic_intake(
+                    mode=mode,
+                    workflow=("quick-search" if mode == "quick" else "systematic-search"),
+                    source_strategy=strategy,
+                )
+                result = protocol.normalize_intake(intake)
+                self.assertEqual(strategy, result["source_strategy"])
+
+        invalid = (
+            ("quick", "systematic"),
+            ("systematic", "quick"),
+            ("systematic", "enhanced"),
+        )
+        for mode, strategy in invalid:
+            with self.subTest(mode=mode, strategy=strategy, valid=False):
+                intake = systematic_intake(
+                    mode=mode,
+                    workflow=("quick-search" if mode == "quick" else "systematic-search"),
+                    source_strategy=strategy,
+                )
+                with self.assertRaisesRegex(protocol.ProtocolError, "source strategy"):
+                    protocol.normalize_intake(intake)
+
+        mutated = protocol.normalize_intake(
+            systematic_intake(mode="quick", workflow="quick-search", source_strategy="enhanced")
+        )
+        mutated["source_strategy"] = "systematic"
+        self.assertIn(
+            "mode-strategy-mismatch",
+            {issue.code for issue in protocol.validate_protocol(mutated)},
+        )
+
     def test_search_protocol_10_remains_loadable_and_confirmable(self):
         current = protocol.normalize_intake(systematic_intake())
         legacy = {
@@ -205,6 +283,43 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(protocol.validate_protocol(legacy))
         confirmed = protocol.confirm_protocol(legacy, kind="explicit")
         protocol.assert_runnable(confirmed)
+
+    def test_search_protocol_11_remains_confirmable_and_reloadable(self):
+        current = protocol.normalize_intake(systematic_intake())
+        legacy = {
+            key: value
+            for key, value in current.items()
+            if key not in {
+                "research_purpose",
+                "journal_scope",
+                "source_strategy",
+                "coverage_claim",
+            }
+        }
+        legacy["protocol_version"] = "1.1"
+        legacy["journal_pool_mode"] = "strict-and-supplement"
+        legacy["source_roles"] = [
+            {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True},
+            {"source": "Crossref", "tier": "T1", "role": "verification", "required": True},
+        ]
+        legacy["execution_plan"] = {
+            "query_count": 2,
+            "page_count": 10,
+            "request_limit": 1020,
+            "record_limit": 500,
+            "duration_class": "long",
+            "requested_stages": ["finder"],
+            "authorized_stages": [],
+        }
+        self.assertEqual(1020, legacy["execution_plan"]["request_limit"])
+        legacy["protocol_id"] = protocol.protocol_id_for(legacy)
+        self.assertFalse(protocol.validate_protocol(legacy))
+        confirmed = protocol.confirm_protocol(legacy, choice="resolved")
+        protocol.assert_runnable(confirmed)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "search-protocol.json"
+            protocol.save_protocol(path, confirmed, require_runnable=True)
+            self.assertEqual(confirmed, protocol.load_protocol(path, require_runnable=True))
 
     def test_boundary_mutation_invalidates_identity_and_confirmation(self):
         confirmed = protocol.confirm_protocol(protocol.normalize_intake(systematic_intake()))

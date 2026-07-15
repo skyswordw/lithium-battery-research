@@ -49,7 +49,7 @@ def top_level_help() -> str:
 class FinderV03RouterContractTests(unittest.TestCase):
     def test_manifest_declares_core_and_on_demand_workflows(self) -> None:
         text = MANIFEST.read_text(encoding="utf-8")
-        self.assertRegex(text, r"(?m)^version:\s*0\.4\.1\s*$")
+        self.assertRegex(text, r"(?m)^version:\s*0\.4\.2\s*$")
         for path in (
             "references/core/protocol-and-gates.md",
             "references/core/tools-and-operations.md",
@@ -199,7 +199,7 @@ socket.create_connection = blocked
                 self.assertTrue(path.is_file())
                 protocols.append(path)
             first = json.loads(protocols[0].read_text(encoding="utf-8"))
-            self.assertEqual("1.1", first["protocol_version"])
+            self.assertEqual("1.2", first["protocol_version"])
             self.assertRegex(first["protocol_id"], r"^sp1-[0-9a-f]{20}$")
             self.assertEqual("draft", first["status"])
             self.assertIsNone(first["confirmation"])

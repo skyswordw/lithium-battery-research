@@ -79,7 +79,7 @@ def _finder_state(finder_dir: Path) -> tuple[Path, Path, str, str]:
         raise ConsentError("Finder protocol identity or confirmation is invalid")
     if confirmation.get("protocol_hash") != expected_hash:
         raise ConsentError("Finder protocol confirmation is stale")
-    if protocol.get("protocol_version") == "1.1":
+    if protocol.get("protocol_version") in {"1.1", "1.2"}:
         choice = confirmation.get("choice")
         expected_scope = "defaults-accepted" if choice == "defaults" else "resolved"
         if choice not in {"defaults", "resolved"} or protocol.get("scope_review", {}).get("state") != expected_scope:

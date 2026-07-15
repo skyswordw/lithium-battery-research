@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search, import, deduplicate, and acquire lawful OA research papers.
+"""Search, import, deduplicate, and screen lithium-battery research papers.
 
 The module intentionally uses only the Python standard library.  Network tests can
 inject a custom ``http_get`` callable; the command-line interface uses urllib.
@@ -21,12 +21,12 @@ import unicodedata
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 try:
     from . import dedup as dedup_engine
     from . import finder_schema, protocol as search_protocol, quality, relevance, run_state
-    from .preflight import preflight_sources
+    from .preflight import PUBLIC_PREFLIGHT_ENDPOINTS, preflight_sources
     from .source_runtime import CheckpointStore, RetryingHttp, SourceRunReport, run_paginated
 except ImportError:  # Support direct execution and importlib-based tests.
     script_directory = str(Path(__file__).resolve().parent)
@@ -38,7 +38,7 @@ except ImportError:  # Support direct execution and importlib-based tests.
     import quality
     import relevance
     import run_state
-    from preflight import preflight_sources
+    from preflight import PUBLIC_PREFLIGHT_ENDPOINTS, preflight_sources
     from source_runtime import CheckpointStore, RetryingHttp, SourceRunReport, run_paginated
 
 try:
@@ -104,6 +104,90 @@ EXCLUDED_TYPES = {"review", "review article", "perspective", "editorial", "confe
 PROTOCOL_FILENAME = "search-protocol.json"
 REVIEW_DECISIONS_FILENAME = "10-review-decisions.csv"
 REVIEW_DECISION_FIELDS = ["protocol_id", "record_id", "decision", "reason"]
+
+
+def _runtime_source_policy(protocol_document: Mapping[str, Any]) -> dict[str, bool]:
+    """Translate confirmed v1.2 source roles into explicit runtime switches."""
+
+    roles = list(protocol_document.get("source_roles") or [])
+    if protocol_document.get("protocol_version") != search_protocol.PROTOCOL_VERSION:
+        return {
+            "openalex_discovery": True,
+            "crossref_verification": True,
+            "crossref_fallback": True,
+            "semantic_scholar": any(
+                normalize_space(item.get("source")).casefold() == "semantic scholar"
+                and item.get("role") in {"discovery", "primary"}
+                and item.get("availability_hint", "enabled") == "enabled"
+                for item in roles
+            ),
+            "citation_expansion": protocol_document.get("workflow") == "recall-and-gap-check",
+            "fallback_on_empty_discovery": True,
+        }
+
+    def enabled(
+        source: str,
+        accepted_roles: set[str],
+        accepted_activations: set[str],
+        *,
+        allow_conditional_skip: bool = False,
+    ) -> bool:
+        return any(
+            normalize_space(item.get("source")).casefold() == source.casefold()
+            and normalize_space(item.get("role")) in accepted_roles
+            and (
+                normalize_space(item.get("availability_hint") or "enabled") == "enabled"
+                or (
+                    allow_conditional_skip
+                    and normalize_space(item.get("availability_hint")) == "skipped"
+                    and normalize_space(item.get("activation")) == "on-discovery-failure"
+                )
+            )
+            and normalize_space(item.get("activation") or "always") in accepted_activations
+            for item in roles
+        )
+
+    return {
+        "openalex_discovery": enabled(
+            "OpenAlex", {"discovery", "primary"}, {"always", "when-requested"}
+        ),
+        "crossref_verification": enabled(
+            "Crossref",
+            {"metadata-verification", "verification"},
+            {"always", "when-requested"},
+        ),
+        "crossref_fallback": enabled(
+            "Crossref",
+            {"fallback-discovery", "fallback"},
+            {"always", "on-discovery-failure", "when-requested"},
+            allow_conditional_skip=True,
+        ),
+        "semantic_scholar": enabled(
+            "Semantic Scholar", {"discovery", "primary"}, {"always", "when-requested"}
+        ),
+        "citation_expansion": enabled(
+            "Seed citation graph",
+            {"citation-expansion"},
+            {"always", "when-requested"},
+        ),
+        "fallback_on_empty_discovery": False,
+    }
+
+
+def _preflight_endpoints_for_policy(
+    policy: Mapping[str, bool], *, citation_only: bool = False
+) -> tuple[Any, ...]:
+    """Select only unconditional endpoints that this run may actually use."""
+
+    enabled_sources = set()
+    if policy.get("citation_expansion") if citation_only else policy.get("openalex_discovery"):
+        enabled_sources.add("OpenAlex")
+    if not citation_only and policy.get("crossref_verification"):
+        enabled_sources.add("Crossref")
+    return tuple(
+        endpoint for endpoint in PUBLIC_PREFLIGHT_ENDPOINTS
+        if endpoint.source in enabled_sources
+    )
 
 
 def plugin_root() -> Path:
@@ -260,27 +344,110 @@ def apply_warning_profile(pool: list[dict[str, str]], path: Path) -> list[dict[s
     return result
 
 
-def match_pool(record: Mapping[str, str], pool: list[dict[str, str]]) -> dict[str, str] | None:
+def _pool_identity(entry: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
+    return (
+        normalize_space(entry.get("journal_key")),
+        tuple(sorted(issn for issn in normalize_space(entry.get("issns")).split("|") if issn)),
+    )
+
+
+def _resolve_pool_match(
+    record: Mapping[str, str], pool: list[dict[str, str]]
+) -> tuple[dict[str, str] | None, list[dict[str, str]]]:
+    """Resolve one journal identity or surface conflicting title/ISSN matches."""
+
     journal_key = normalize_key(record.get("journal"))
     record_issns = set(parse_issns(record.get("journal_issn_eissn")))
-    for entry in pool:
-        if journal_key and journal_key == entry["journal_key"]:
-            return entry
-        if record_issns and record_issns.intersection(entry["issns"].split("|")):
-            return entry
-    return None
+    title_matches = [
+        entry for entry in pool
+        if journal_key and journal_key == entry["journal_key"]
+    ]
+    issn_matches = [
+        entry for entry in pool
+        if record_issns and record_issns.intersection(entry["issns"].split("|"))
+    ]
+    candidates: dict[tuple[str, tuple[str, ...]], dict[str, str]] = {}
+    for entry in [*title_matches, *issn_matches]:
+        candidates.setdefault(_pool_identity(entry), entry)
+    if len(candidates) > 1:
+        return None, list(candidates.values())
+    return (next(iter(candidates.values())) if candidates else None), []
 
 
-def apply_pool_policy(record: dict[str, str], pool: list[dict[str, str]], strict_only: bool = False) -> dict[str, str]:
-    match = match_pool(record, pool)
-    if not match:
-        record.update(screening_decision="exclude", reason_code="journal-outside-pool", screening_reason="Journal is not in the configured pool", human_check=record.get("human_check", ""))
+def match_pool(record: Mapping[str, str], pool: list[dict[str, str]]) -> dict[str, str] | None:
+    match, conflicts = _resolve_pool_match(record, pool)
+    return None if conflicts else match
+
+
+def apply_pool_policy(
+    record: dict[str, str],
+    pool: list[dict[str, str]],
+    strict_only: bool = False,
+    *,
+    filter_mode: str = "hard",
+) -> dict[str, str]:
+    match, conflicts = _resolve_pool_match(record, pool)
+    if conflicts:
+        warning_match = next(
+            (
+                entry for entry in conflicts
+                if normalize_space(entry.get("warning_list_status")).casefold()
+                not in {"", "clear", "no", "none", "not-listed"}
+                and not normalize_space(entry.get("warning_list_status")).casefold().startswith("clear-")
+            ),
+            None,
+        )
+        if warning_match:
+            record.update({
+                key: warning_match[key]
+                for key in (
+                    "pool_tier", "candidate_zone", "topic_tags",
+                    "warning_list_status", "warning_list_match_edition",
+                )
+            })
+            record.update(
+                screening_decision="exclude",
+                reason_code="warning-list",
+                screening_reason="Journal matches the configured historical warning list",
+            )
+        else:
+            record.update(
+                pool_tier="outside-profile",
+                candidate_zone="",
+                topic_tags="",
+                warning_list_status="clear",
+                warning_list_match_edition="",
+                screening_decision="human-review",
+                reason_code="journal-title-issn-conflict",
+                screening_reason="Journal title and ISSN resolve to different profile records",
+                human_check=append_note(
+                    record.get("human_check"),
+                    "Confirm journal title and ISSN identity",
+                ),
+            )
         return record
-    record.update({k: match[k] for k in ("pool_tier", "candidate_zone", "topic_tags", "warning_list_status", "warning_list_match_edition")})
-    warning_status = match["warning_list_status"].lower()
+    if not match:
+        record.update(
+            pool_tier="outside-profile",
+            candidate_zone="",
+            topic_tags="",
+            warning_list_status=record.get("warning_list_status", "") or "clear",
+            warning_list_match_edition=record.get("warning_list_match_edition", ""),
+        )
+        if filter_mode != "ranking-only":
+            record.update(
+                screening_decision="exclude",
+                reason_code="journal-outside-pool",
+                screening_reason="Journal is not in the configured profile",
+                human_check=record.get("human_check", ""),
+            )
+            return record
+    else:
+        record.update({k: match[k] for k in ("pool_tier", "candidate_zone", "topic_tags", "warning_list_status", "warning_list_match_edition")})
+    warning_status = record.get("warning_list_status", "").lower()
     if warning_status and not (warning_status in {"clear", "no", "none", "not-listed"} or warning_status.startswith("clear-")):
         record.update(screening_decision="exclude", reason_code="warning-list", screening_reason="Journal matches the configured historical warning list")
-    elif strict_only and match["pool_tier"] != "strict":
+    elif strict_only and record.get("pool_tier") != "strict":
         record.update(screening_decision="exclude", reason_code="strict-pool-only", screening_reason="Journal is outside the configured strict pool")
     else:
         doc_type = normalize_space(record.get("document_type")).lower()
@@ -628,10 +795,15 @@ def search_records_paginated(
     max_pages: int,
     pool: list[dict[str, str]],
     strict_only: bool,
+    journal_filter_mode: str = "hard",
     http_get: HttpGet,
     checkpoint_root: Path,
     source_report: SourceRunReport,
     use_semantic_scholar: bool = False,
+    use_openalex: bool = True,
+    use_crossref_verification: bool = True,
+    use_crossref_fallback: bool = True,
+    fallback_on_empty_discovery: bool = True,
     from_year: int | None = None,
     to_year: int | None = None,
     protocol_id: str | None = None,
@@ -643,6 +815,9 @@ def search_records_paginated(
     rounds: list[dict[str, Any]] = []
     page_count = max(1, min(max_pages, (max(1, limit) + per_page - 1) // per_page))
     openalex_hits = crossref_hits = semantic_hits = 0
+    openalex_source_records: list[dict[str, str]] = []
+    crossref_discovery_records: list[dict[str, str]] = []
+    semantic_source_records: list[dict[str, str]] = []
     crossref_fallback_used = False
     openalex_failures: list[dict[str, Any]] = []
     crossref_failures: list[dict[str, Any]] = []
@@ -663,27 +838,35 @@ def search_records_paginated(
             params = urllib.parse.urlencode(parameters)
             return json_get(f"https://api.openalex.org/works?{params}", http_get)
 
-        openalex_run = run_paginated(
-            query=query,
-            source="OpenAlex",
-            tier="T1",
-            pages=range(1, page_count + 1),
-            fetch_page=fetch_openalex,
-            checkpoint_store=store,
-            parameters={"per_page": per_page, "limit": limit, "from_year": from_year, "to_year": to_year},
-        )
         openalex_query_records: list[dict[str, str]] = []
-        for payload in openalex_run.page_payloads.values():
-            works = payload.get("results", []) if isinstance(payload, Mapping) else []
-            openalex_hits += len(works)
-            openalex_query_records.extend(openalex_record(work) for work in works)
-        records.extend(openalex_query_records)
-        if openalex_run.failure:
-            failure = dict(openalex_run.error or {"message": openalex_run.failure})
-            openalex_failures.append(failure)
-            errors.append({"source": "OpenAlex", "operation": "paginated-search", "query": query, "error": failure["message"], **failure})
+        openalex_failed = False
+        if use_openalex:
+            openalex_run = run_paginated(
+                query=query,
+                source="OpenAlex",
+                tier="T1",
+                pages=range(1, page_count + 1),
+                fetch_page=fetch_openalex,
+                checkpoint_store=store,
+                parameters={"per_page": per_page, "limit": limit, "from_year": from_year, "to_year": to_year},
+            )
+            for payload in openalex_run.page_payloads.values():
+                works = payload.get("results", []) if isinstance(payload, Mapping) else []
+                openalex_hits += len(works)
+                openalex_query_records.extend(openalex_record(work) for work in works)
+            records.extend(openalex_query_records)
+            openalex_source_records.extend(openalex_query_records)
+            openalex_failed = bool(openalex_run.failure)
+            if openalex_run.failure:
+                failure = dict(openalex_run.error or {"message": openalex_run.failure})
+                openalex_failures.append(failure)
+                errors.append({"source": "OpenAlex", "operation": "paginated-search", "query": query, "error": failure["message"], **failure})
 
-        need_crossref_fallback = not openalex_query_records or bool(openalex_run.failure)
+        need_crossref_fallback = (
+            use_openalex
+            and use_crossref_fallback
+            and (openalex_failed or (fallback_on_empty_discovery and not openalex_query_records))
+        )
         if need_crossref_fallback:
             crossref_fallback_used = True
             def fetch_crossref(page: int) -> Mapping[str, Any]:
@@ -712,12 +895,14 @@ def search_records_paginated(
             for payload in crossref_run.page_payloads.values():
                 items = ((payload.get("message") or {}).get("items", [])) if isinstance(payload, Mapping) else []
                 crossref_hits += len(items)
-                records.extend(crossref_record(item) for item in items)
+                discovered = [crossref_record(item) for item in items]
+                records.extend(discovered)
+                crossref_discovery_records.extend(discovered)
             if crossref_run.failure:
                 failure = dict(crossref_run.error or {"message": crossref_run.failure})
                 crossref_failures.append(failure)
                 errors.append({"source": "Crossref", "operation": "search-fallback", "query": query, "error": failure["message"], **failure})
-        else:
+        elif use_crossref_verification:
             for record in openalex_query_records:
                 if not record["doi"]:
                     continue
@@ -756,7 +941,9 @@ def search_records_paginated(
             for payload in semantic_run.page_payloads.values():
                 items = payload.get("data", []) if isinstance(payload, Mapping) else []
                 semantic_hits += len(items)
-                records.extend(semantic_scholar_record(item) for item in items)
+                discovered = [semantic_scholar_record(item) for item in items]
+                records.extend(discovered)
+                semantic_source_records.extend(discovered)
             if semantic_run.failure:
                 failure = dict(semantic_run.error or {"message": semantic_run.failure})
                 semantic_failures.append(failure)
@@ -772,42 +959,71 @@ def search_records_paginated(
         })
 
     unique_records = deduplicate(records)
-    if openalex_failures:
-        for failure in openalex_failures:
-            source_report.record_failure("OpenAlex", "T1", failure, hits=openalex_hits, unique_additions=min(openalex_hits, len(unique_records)))
-    else:
-        source_report.record_success("OpenAlex", "T1", hits=openalex_hits, unique_additions=min(openalex_hits, len(unique_records)))
-    if crossref_failures:
-        for failure in crossref_failures:
-            source_report.record_failure(
-                "Crossref", "T1", failure, hits=crossref_hits,
-                unique_additions=min(crossref_hits, len(unique_records)) if crossref_fallback_used else 0,
+    openalex_unique = len(deduplicate(openalex_source_records))
+    public_before_semantic = len(
+        deduplicate([*openalex_source_records, *crossref_discovery_records])
+    )
+    crossref_unique = max(0, public_before_semantic - openalex_unique)
+    semantic_unique = max(
+        0,
+        len(
+            deduplicate(
+                [
+                    *openalex_source_records,
+                    *crossref_discovery_records,
+                    *semantic_source_records,
+                ]
+            )
+        )
+        - public_before_semantic,
+    )
+    if use_openalex:
+        if openalex_failures:
+            for failure in openalex_failures:
+                source_report.record_failure("OpenAlex", "T1", failure, hits=openalex_hits, unique_additions=openalex_unique)
+        else:
+            source_report.record_success("OpenAlex", "T1", hits=openalex_hits, unique_additions=openalex_unique)
+    crossref_ran = use_crossref_verification or crossref_fallback_used
+    if crossref_ran:
+        if crossref_failures:
+            for failure in crossref_failures:
+                source_report.record_failure(
+                    "Crossref", "T1", failure, hits=crossref_hits,
+                    unique_additions=crossref_unique if crossref_fallback_used else 0,
+                    fallback_used=crossref_fallback_used,
+                )
+        else:
+            source_report.record_success(
+                "Crossref", "T1", hits=crossref_hits,
+                unique_additions=crossref_unique if crossref_fallback_used else 0,
                 fallback_used=crossref_fallback_used,
             )
-    else:
-        source_report.record_success(
-            "Crossref", "T1", hits=crossref_hits,
-            unique_additions=min(crossref_hits, len(unique_records)) if crossref_fallback_used else 0,
-            fallback_used=crossref_fallback_used,
-        )
     if use_semantic_scholar:
         if semantic_failures:
             for failure in semantic_failures:
-                source_report.record_failure("Semantic Scholar", "T2", failure, hits=semantic_hits, unique_additions=min(semantic_hits, len(unique_records)))
+                source_report.record_failure("Semantic Scholar", "T2", failure, hits=semantic_hits, unique_additions=semantic_unique)
         else:
-            source_report.record_success("Semantic Scholar", "T2", hits=semantic_hits, unique_additions=min(semantic_hits, len(unique_records)))
+            source_report.record_success("Semantic Scholar", "T2", hits=semantic_hits, unique_additions=semantic_unique)
     for record in unique_records:
-        apply_pool_policy(record, pool, strict_only)
+        apply_pool_policy(record, pool, strict_only, filter_mode=journal_filter_mode)
     return unique_records, errors, rounds
 
 
-def fixture_records(path: Path, pool: list[dict[str, str]], strict_only: bool = False) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+def fixture_records(
+    path: Path,
+    pool: list[dict[str, str]],
+    strict_only: bool = False,
+    *,
+    journal_filter_mode: str = "hard",
+    use_semantic_scholar: bool = False,
+) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Read an OpenAlex-shaped JSON response without making network requests."""
     payload = json.loads(path.read_text(encoding="utf-8"))
     errors = []
     if isinstance(payload, dict) and "openalex" in payload:
         works = (payload.get("openalex") or {}).get("records", [])
-        crossref_error = (payload.get("crossref") or {}).get("error")
+        crossref_payload = payload.get("crossref") or {}
+        crossref_error = crossref_payload.get("error")
         if crossref_error:
             errors.append({"source": "Crossref", "operation": "metadata-check", "error": normalize_space(crossref_error.get("message") or crossref_error)})
     else:
@@ -815,8 +1031,20 @@ def fixture_records(path: Path, pool: list[dict[str, str]], strict_only: bool = 
     if not isinstance(works, list):
         raise ValueError("offline fixture must be an OpenAlex response or a list of works")
     records = [openalex_record(work) for work in works]
+    by_doi = {record["doi"]: record for record in records if record["doi"]}
+    if isinstance(payload, dict):
+        for item in ((payload.get("crossref") or {}).get("records") or []):
+            doi = normalize_doi(item.get("DOI")) if isinstance(item, Mapping) else ""
+            if doi and doi in by_doi:
+                merge_crossref(by_doi[doi], item)
+        if use_semantic_scholar:
+            records.extend(
+                semantic_scholar_record(item)
+                for item in ((payload.get("semantic_scholar") or {}).get("records") or [])
+                if isinstance(item, Mapping)
+            )
     for record in records:
-        apply_pool_policy(record, pool, strict_only)
+        apply_pool_policy(record, pool, strict_only, filter_mode=journal_filter_mode)
     return deduplicate(records), errors
 
 
@@ -919,6 +1147,8 @@ def rank_records(
     records: list[dict[str, str]],
     mode: str,
     seeds: Iterable[Mapping[str, Any]] = (),
+    *,
+    journal_scope: Mapping[str, Any] | None = None,
 ) -> list[dict[str, str]]:
     seed_rows = list(seeds)
     internal_mode = RANKING_MODE_MAP[mode]
@@ -927,7 +1157,22 @@ def rank_records(
         record["ranking_mode"] = mode
         record["seed_similarity"] = f"{scores['seed-similarity']:.6f}" if seed_rows else ""
         record["rank_score"] = f"{scores[internal_mode]:.6f}"
-    return [dict(record) for record in quality.sort_records(records, internal_mode, seeds=seed_rows)]
+    ranked = [dict(record) for record in quality.sort_records(records, internal_mode, seeds=seed_rows)]
+    if (journal_scope or {}).get("filter_mode") == "ranking-only":
+        decision_order = {"include": 0, "human-review": 1, "exclude": 2}
+        tier_order = {"strict": 0, "supplement": 1, "outside-profile": 2}
+        ranked = [
+            record
+            for _, record in sorted(
+                enumerate(ranked),
+                key=lambda item: (
+                    decision_order.get(item[1].get("screening_decision", "human-review"), 1),
+                    tier_order.get(item[1].get("pool_tier", "outside-profile"), 2),
+                    item[0],
+                ),
+            )
+        ]
+    return ranked
 
 
 def merge_records(primary: dict[str, str], other: dict[str, str]) -> dict[str, str]:
@@ -1109,7 +1354,7 @@ def write_outputs(output_dir: Path, records: list[dict[str, str]], errors: list[
             })
     write_csv(output_dir / "03-download-queue.csv", QUEUE_FIELDS, queue)
     checks = [f"- `{r['record_id']}` `{r['doi'] or 'DOI missing'}` {r['title']}: {r['human_check']}" for r in records if r["human_check"]]
-    (output_dir / "04-human-check.md").write_text("# Human checks\n\n" + ("\n".join(checks) if checks else "None.\n"), encoding="utf-8")
+    (output_dir / "04-human-check.md").write_text("# 待确认论文\n\n" + ("\n".join(checks) if checks else "无。\n"), encoding="utf-8")
 
 
 def pdf_identity_status(data: bytes, record: Mapping[str, str]) -> str:
@@ -1210,7 +1455,7 @@ def download_records(ledger_path: Path, output_dir: Path, min_bytes: int = 1024,
     write_ledger(output_dir / "02-paper-ledger.csv", records)
     write_csv(output_dir / "03-download-queue.csv", QUEUE_FIELDS, queue)
     checks = [f"- `{r['record_id']}` `{r['doi'] or 'DOI missing'}` {r['title']}: {r['human_check']}" for r in records if r["human_check"]]
-    (output_dir / "04-human-check.md").write_text("# Human checks\n\n" + ("\n".join(checks) if checks else "None.\n"), encoding="utf-8")
+    (output_dir / "04-human-check.md").write_text("# 待确认论文\n\n" + ("\n".join(checks) if checks else "无。\n"), encoding="utf-8")
     return records, queue
 
 
@@ -1382,9 +1627,10 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         "interventions", "outcomes", "evidence_types", "study_designs",
     )
     intake = [
-        "# Finder intake", "", f"- Mode: {protocol_document['mode']}",
-        f"- Workflow: {protocol_document['workflow']}",
-        f"- Research question: {protocol_document['research_question']}",
+        "# Finder 检索范围", "", f"- 检索模式：{protocol_document['mode']}",
+        f"- 工作流：{protocol_document['workflow']}",
+        f"- 研究问题：{protocol_document['research_question']}",
+        f"- 研究目的：{protocol_document.get('research_purpose', 'not specified')}",
     ]
     for field in scope_fields:
         values = protocol_document.get(field) or []
@@ -1426,34 +1672,61 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
     else:
         intake.append("The supplied boundary is ready for confirmation.")
     execution = protocol_document.get("execution_plan") or {}
+    journal_scope = protocol_document.get("journal_scope") or {}
+    source_summary = search_protocol.source_policy.user_facing_summary(
+        {
+            "strategy": protocol_document.get("source_strategy", "quick"),
+            "coverage_claim": protocol_document.get("coverage_claim", ""),
+            "sources": protocol_document.get("source_roles", []),
+        }
+    )
     intake.extend(
         [
             "",
-            "## Expected effort",
+            "## 期刊范围与来源覆盖",
             "",
-            f"- Duration class: {execution.get('duration_class', 'unknown')}",
-            f"- Queries: {execution.get('query_count', 0)}",
-            f"- Network requests: up to {execution.get('request_limit', 0)} request units",
-            f"- Record limit: {execution.get('record_limit', 0)}",
+            f"- 期刊范围：{journal_scope.get('candidate_label', 'legacy configured profile')}",
+            f"- 期刊范围预设：{journal_scope.get('preset', protocol_document.get('journal_pool_mode', 'legacy'))}",
+            f"- 期刊筛选方式：{journal_scope.get('filter_mode', 'hard')}",
+            f"- 来源策略：{protocol_document.get('source_strategy', 'legacy')}",
+            f"- 主发现来源：{' / '.join(source_summary['discovery']) or '无'}",
+            f"- 元数据核验与降级：{' / '.join(dict.fromkeys([*source_summary['metadata_verification'], *source_summary['fallback_discovery']])) or '无'}",
+            f"- 未启用：{' / '.join(source_summary['not_enabled']) or '无'}",
+            f"- 未提供：{' / '.join(source_summary['not_provided']) or '无'}",
+            f"- 适用范围：{source_summary['coverage_claim'] or protocol_document.get('coverage_claim', '未声明')}",
+            "",
+            "## 预计成本",
+            "",
+            f"- 耗时等级：{execution.get('duration_class', 'unknown')}",
+            f"- 查询数：{execution.get('query_count', 0)}",
+            f"- 网络请求：最多 {execution.get('request_limit', 0)} 个请求单元",
+            f"- 记录上限：{execution.get('record_limit', 0)}",
         ]
     )
-    plan = ["# Search plan", "", f"Protocol: `{protocol_document['protocol_id']}`", "", "## Compiled queries", ""]
+    plan = ["# 检索方案", "", f"检索方案 ID：`{protocol_document['protocol_id']}`", "", "## 编译后的查询", ""]
     plan.extend(f"- `{query}`" for query in protocol_document.get("compiled_queries", []))
     if not protocol_document.get("compiled_queries"):
         plan.append("- No public query; screen imported records only.")
-    plan.extend(["", "## Sources", ""])
+    plan.extend(["", "## 来源角色", ""])
     plan.extend(
         f"- {source.get('source')} ({source.get('tier')}, {source.get('role')})"
         for source in protocol_document.get("source_roles", [])
     )
-    plan.extend(["", "## Gates", "", "- Validate protocol identity and policy/input hashes before execution.", "- Keep source failure distinct from zero results.", "- Apply required and excluded concept groups during metadata screening."])
+    plan.extend(["", "## 执行门", "", "- 执行前核验检索方案身份、期刊 profile 和输入文件哈希。", "- 来源失败必须与零结果分开记录。", "- 元数据筛选执行必需概念组与排除概念组。"])
     (output_dir / "00-intake.md").write_text("\n".join(intake) + "\n", encoding="utf-8")
     (output_dir / "01-search-plan.md").write_text("\n".join(plan) + "\n", encoding="utf-8")
 
 
 def create_protocol_plan(args: argparse.Namespace) -> int:
     intake = _input_document(args.intake)
-    intake.setdefault("journal_profile", str(default_journal_profile()))
+    supplied_scope = intake.get("journal_scope")
+    supplied_preset = (
+        normalize_space(supplied_scope.get("preset"))
+        if isinstance(supplied_scope, Mapping)
+        else normalize_space(intake.get("journal_scope_preset"))
+    )
+    if supplied_preset != "custom" and normalize_space(intake.get("journal_pool_mode")) != "custom":
+        intake.setdefault("journal_profile", str(default_journal_profile()))
     intake.setdefault("warning_profile", str(default_warning_profile()))
     protocol_document = search_protocol.normalize_intake(intake, base_dir=args.intake.parent)
     protocol_path = _protocol_path(args.output_dir)
@@ -1477,6 +1750,10 @@ def create_protocol_plan(args: argparse.Namespace) -> int:
         "status": protocol_document["status"],
         "scope_state": protocol_document["scope_review"]["state"],
         "question_count": len(protocol_document["scope_review"]["questions"]),
+        "research_purpose": protocol_document.get("research_purpose"),
+        "journal_scope": protocol_document.get("journal_scope"),
+        "source_strategy": protocol_document.get("source_strategy"),
+        "coverage_claim": protocol_document.get("coverage_claim"),
         "execution_plan": protocol_document["execution_plan"],
         "output_dir": str(args.output_dir),
     }))
@@ -1613,6 +1890,15 @@ def verify_protocol_dependencies(
         search_protocol.resolve_input_files(protocol_document, verify=True)
     except search_protocol.ProtocolError as exc:
         raise SystemExit(f"protocol input changed or is unavailable: {exc}; create a new protocol") from exc
+    if protocol_document.get("protocol_version") == search_protocol.PROTOCOL_VERSION:
+        try:
+            search_protocol.journal_profile.profile_rows_for_scope(
+                protocol_document.get("journal_scope", {})
+            )
+        except search_protocol.journal_profile.JournalProfileError as exc:
+            raise SystemExit(
+                f"journal profile changed or is unavailable: {exc}; create a new protocol"
+            ) from exc
 
 
 def _seed_misses(records: list[dict[str, str]], seed_records: list[dict[str, str]]) -> list[str]:
@@ -1634,48 +1920,69 @@ def _source_entries_for_protocol(
     """Attach protocol roles and materialize configured sources that did not run."""
 
     entries = [dict(entry) for entry in source_report.records()]
+    def source_key(value: Any) -> str:
+        key = normalize_space(value).casefold()
+        return re.sub(r"\s+import$", "", key)
+
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
     for role in protocol_document.get("source_roles", []):
-        source = normalize_space(role.get("source"))
-        tier = normalize_space(role.get("tier")) or "manual"
-        role_name = normalize_space(role.get("role"))
-        matches = [entry for entry in entries if entry["source"].casefold() == source.casefold()]
-        if not matches and role_name == "import":
-            matches = [
-                entry for entry in entries
-                if entry.get("tier") == "T3" and entry.get("status") not in {"not-configured", "skipped"}
-            ]
-        if matches:
-            for entry in matches:
-                entry["required"] = bool(role.get("required"))
-                entry["role"] = role_name
-            continue
-        entries.append(
-            {
-                "source": source or "unnamed source",
-                "tier": tier,
-                "role": role_name,
-                "required": bool(role.get("required")),
-                "status": "not-configured",
-                "availability": "not-checked",
-                "hits": 0,
-                "unique_additions": 0,
-                "failures": [],
-                "errors": [],
-                "fallback_used": False,
-            }
+        grouped.setdefault(source_key(role.get("source")), []).append(role)
+
+    role_order = {
+        "discovery": 0,
+        "metadata-verification": 1,
+        "fallback-discovery": 2,
+        "citation-expansion": 3,
+        "import": 4,
+        "manual-access": 5,
+    }
+    for key, roles in grouped.items():
+        source = normalize_space(roles[0].get("source"))
+        tier = normalize_space(roles[0].get("tier")) or "manual"
+        role_names = sorted(
+            {normalize_space(role.get("role")) for role in roles},
+            key=lambda value: (role_order.get(value, 99), value),
         )
+        matches = [entry for entry in entries if source_key(entry["source"]) == key]
+        if not matches:
+            entries.append(
+                {
+                    "source": source or "unnamed source",
+                    "tier": tier,
+                    "status": "not-configured",
+                    "availability": "not-checked",
+                    "hits": 0,
+                    "unique_additions": 0,
+                    "failures": [],
+                    "errors": [],
+                    "fallback_used": False,
+                }
+            )
+            matches = [entries[-1]]
+        for entry in matches:
+            entry["required"] = any(bool(role.get("required")) for role in roles)
+            entry["role"] = role_names[0]
+            entry["roles"] = role_names
+            entry["planning_availability"] = sorted(
+                {normalize_space(role.get("availability_hint")) or "enabled" for role in roles}
+            )
+            entry["counts_discovery_contribution"] = any(
+                bool(role.get("counts_discovery_contribution")) for role in roles
+            )
     tier_order = {"T1": 0, "T2": 1, "T3": 2, "manual": 3}
     return sorted(entries, key=lambda entry: (tier_order.get(entry.get("tier"), 9), entry["source"].casefold()))
 
 
-def _hard_policy_violation(row: Mapping[str, str], decision: str) -> str:
+def _hard_policy_violation(
+    row: Mapping[str, str], decision: str, *, journal_filter_mode: str = "hard"
+) -> str:
     if decision != "include":
         return ""
     if row.get("warning_status") == "listed":
         return "warning-listed records cannot be included"
     if row.get("publication_status") == "retracted":
         return "retracted records cannot be included"
-    if row.get("journal_tier") == "outside-pool":
+    if journal_filter_mode == "hard" and row.get("journal_tier") == "outside-pool":
         return "out-of-pool records cannot be included"
     document_type = normalize_space(row.get("document_type")).casefold()
     if any(token in document_type for token in ("review", "perspective", "editorial", "conference")):
@@ -1690,7 +1997,7 @@ def apply_review_decisions(output_dir: Path, decisions_path: Path) -> dict[str, 
         fields = list(reader.fieldnames or [])
         rows = list(reader)
     if fields != OUTPUT_LEDGER_FIELDS:
-        raise SystemExit("paper ledger does not match schema v2")
+        raise SystemExit("论文清单与内部 schema v2 不匹配")
     with decisions_path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
         if not {"record_id", "decision", "reason"}.issubset(reader.fieldnames or []):
@@ -1715,7 +2022,11 @@ def apply_review_decisions(output_dir: Path, decisions_path: Path) -> dict[str, 
         row = by_id[record_id]
         if row["decision"] != "human-review":
             raise SystemExit(f"only human-review records may be adjudicated: {record_id}")
-        violation = _hard_policy_violation(row, decision)
+        violation = _hard_policy_violation(
+            row,
+            decision,
+            journal_filter_mode=protocol_document.get("journal_scope", {}).get("filter_mode", "hard"),
+        )
         if violation:
             raise SystemExit(f"hard policy violation for {record_id}: {violation}")
         row["decision"] = decision
@@ -1726,7 +2037,7 @@ def apply_review_decisions(output_dir: Path, decisions_path: Path) -> dict[str, 
     write_csv(output_dir / REVIEW_DECISIONS_FILENAME, REVIEW_DECISION_FIELDS, applied)
     review_rows = [row for row in rows if row["decision"] == "human-review"]
     checks = [f"- `{row['record_id']}` {row['title']}: {row['decision_reason'] or row['human_check']}" for row in review_rows]
-    (output_dir / "04-human-check.md").write_text("# Human checks\n\n" + ("\n".join(checks) if checks else "None.\n"), encoding="utf-8")
+    (output_dir / "04-human-check.md").write_text("# 待确认论文\n\n" + ("\n".join(checks) if checks else "无。\n"), encoding="utf-8")
     return {"applied": len(applied), "remaining_human_review": len(review_rows)}
 
 
@@ -1822,16 +2133,23 @@ def write_reproducibility_artifacts(
             search_protocol.canonical_protocol_hash(protocol_document) if protocol_document else ""
         ),
         "mode": mode,
+        "research_purpose": protocol_document.get("research_purpose", ""),
+        "source_strategy": protocol_document.get("source_strategy", ""),
+        "coverage_claim": protocol_document.get("coverage_claim", ""),
         "queries": queries,
         "confirmed_scope": scope_confirmed,
         "scope_notes": scope_notes,
         "concept_groups": {name: list(values) for name, values in concept_groups.items()},
         "retrieved_at": utc_now(),
         "publication_years": {"from": from_year, "to": to_year},
-        "journal_pool_mode": "strict-only" if strict_only else "strict-and-supplement",
+        "journal_pool_mode": protocol_document.get(
+            "journal_pool_mode",
+            "strict-only" if strict_only else "strict-and-supplement",
+        ),
+        "journal_scope": dict(protocol_document.get("journal_scope") or {}),
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.4.1",
+        "code_version": "finder-v0.4.2",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),
@@ -1881,6 +2199,102 @@ def write_reproducibility_artifacts(
                 f"{matched.get('reason_code') or 'manual review required'}."
             )
     (output_dir / "08-recall-report.md").write_text("\n".join(recall) + "\n", encoding="utf-8")
+
+
+def write_researcher_completion_summary(
+    output_dir: Path,
+    *,
+    records: Sequence[Mapping[str, str]],
+    source_entries: Sequence[Mapping[str, Any]],
+    protocol_document: Mapping[str, Any],
+    completion: Mapping[str, Any],
+    errors: Sequence[Mapping[str, Any]],
+) -> None:
+    decisions = {"include": 0, "exclude": 0, "human-review": 0}
+    exclusion_reasons: dict[str, int] = {}
+    for record in records:
+        public = public_record(record)
+        decision = public["decision"]
+        decisions[decision] = decisions.get(decision, 0) + 1
+        if decision == "exclude":
+            reason = public.get("reason_code") or "other"
+            exclusion_reasons[reason] = exclusion_reasons.get(reason, 0) + 1
+
+    strategy = protocol_document.get("source_strategy", "quick")
+    completion_state = completion.get("state", "incomplete")
+    result_level = {
+        "quick": "快速摸底",
+        "enhanced": "增强检索",
+        "systematic": "系统检索" if completion_state == "complete" else "带限制系统检索",
+    }.get(strategy, "检索结果")
+    scope = protocol_document.get("journal_scope") or {}
+    lines = [
+        "# Finder 完成摘要",
+        "",
+        f"- 纳入论文：{decisions['include']} 篇",
+        f"- 待确认论文：{decisions['human-review']} 篇",
+        f"- 排除论文：{decisions['exclude']} 篇",
+        f"- 当前结果层级：{result_level}",
+        f"- 期刊范围：{scope.get('candidate_label', protocol_document.get('journal_pool_mode', 'configured profile'))}",
+        f"- 适用范围：{protocol_document.get('coverage_claim', '未声明')}",
+        f"- 完成状态：{completion_state}",
+        "",
+        "## 主要排除原因",
+        "",
+    ]
+    if exclusion_reasons:
+        lines.extend(
+            f"- {reason}: {count} 篇"
+            for reason, count in sorted(exclusion_reasons.items(), key=lambda item: (-item[1], item[0]))
+        )
+    else:
+        lines.append("- 无")
+    lines.extend(["", "## 来源状态", ""])
+    visible_sources = [
+        entry for entry in source_entries
+        if entry.get("role") or entry.get("status") not in {"not-configured", "skipped"}
+    ]
+    for entry in visible_sources:
+        roles = ", ".join(entry.get("roles") or [entry.get("role") or "unassigned"])
+        lines.append(
+            f"- {entry.get('source')}: {entry.get('status')}；角色 {roles}；"
+            f"命中 {entry.get('hits', 0)}；独有新增 {entry.get('unique_additions', 0)}"
+        )
+    if errors:
+        lines.extend(["", "来源失败不等于零结果；详细失败原因保存在来源状态文件中。"])
+    if completion_state == "failed":
+        stop_reason = "可用来源均未完成有效检索，运行已停止；来源失败不代表检索结果为零。"
+    elif completion_state == "incomplete":
+        stop_reason = "必需来源失败、未配置或未提供，当前结果未达到已确认检索范围；已保留可用结果。"
+    else:
+        stop_reason = (
+            "已达到已确认的快速检索查询、分页或记录上限。"
+            if strategy == "quick"
+            else "已完成已确认的查询与分页；来源限制和种子状态已记录。"
+        )
+        if errors:
+            stop_reason += " 部分来源失败，当前结果仅基于成功返回的来源。"
+        if completion_state == "review-required":
+            stop_reason += " 种子召回或待确认论文仍需研究者处理。"
+    lines.extend(
+        [
+            "",
+            "## 停止理由",
+            "",
+            stop_reason,
+            "",
+            "## 下一步",
+            "",
+            "以下操作均需单独确认：",
+            "",
+            "1. 扩展来源或加入种子论文继续查漏",
+            "2. 收紧到核心 Top 或只保留实验研究",
+            "3. 获取全文",
+            "4. 开始结构化阅读",
+            "5. 为已有文稿补充引用",
+        ]
+    )
+    (output_dir / "05-tryout-feedback.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
 def validate_ledger(path: Path, pool: list[dict[str, str]] | None = None) -> dict[str, Any]:
@@ -1968,16 +2382,16 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
-    plan = sub.add_parser("plan", help="Normalize an intake into a draft Search Protocol 1.1")
+    plan = sub.add_parser("plan", help="Turn an intake into a draft Finder search plan")
     plan.add_argument("--intake", type=Path, required=True)
     plan.add_argument("--output-dir", type=Path, required=True)
     revise = sub.add_parser("revise", help="Apply structured answers to declared scope questions")
     revise.add_argument("--output-dir", type=Path, required=True)
     revise.add_argument("--answers", type=Path, required=True)
-    confirm = sub.add_parser("confirm", help="Confirm the current Search Protocol scope and cost")
+    confirm = sub.add_parser("confirm", help="Confirm the current search scope and expected cost")
     confirm.add_argument("--output-dir", type=Path, required=True)
     confirm.add_argument("--choice", choices=search_protocol.CONFIRMATION_CHOICES, required=True)
-    run = sub.add_parser("run", help="Run search/import, screening, deduplication, and OA acquisition")
+    run = sub.add_parser("run", help="Run search/import, screening, and deduplication")
     run.add_argument("--mode", choices=("quick", "systematic"))
     run.add_argument("--query", action="append")
     run.add_argument("--confirm-scope", action="store_true", help="Confirm the research boundary before systematic search")
@@ -2020,7 +2434,7 @@ def build_parser() -> argparse.ArgumentParser:
     review = sub.add_parser("review", help="Generate review HTML or apply review decisions")
     review.add_argument("--output-dir", type=Path, required=True)
     review.add_argument("--apply", type=Path)
-    handoff = sub.add_parser("handoff", help="Approve selected downstream Skills for this Finder ledger")
+    handoff = sub.add_parser("handoff", help="Approve selected downstream Skills for this Finder paper list")
     handoff.add_argument("--output-dir", type=Path, required=True)
     handoff.add_argument("--stages", required=True, help="Comma-separated reader,citation,downloader stages")
     handoff.add_argument("--allow-incomplete", action="store_true")
@@ -2106,6 +2520,14 @@ def _execute_run(
         rounds: list[dict[str, Any]] = []
         source_report = SourceRunReport()
         runtime: RetryingHttp | None = None
+        runtime_source_policy = getattr(args, "runtime_source_policy", {
+            "openalex_discovery": True,
+            "crossref_verification": True,
+            "crossref_fallback": True,
+            "semantic_scholar": bool(args.semantic_scholar),
+            "citation_expansion": bool(args.expand_citations),
+            "fallback_on_empty_discovery": True,
+        })
         for path in input_paths:
             try:
                 imported = import_path(path, args.format)
@@ -2117,10 +2539,39 @@ def _execute_run(
                 source_report.record_failure("File import", "T3", str(exc))
         if args.offline_fixture:
             try:
-                found, fixture_errors = fixture_records(args.offline_fixture, pool, args.strict_only)
+                found, fixture_errors = fixture_records(
+                    args.offline_fixture,
+                    pool,
+                    args.strict_only,
+                    journal_filter_mode=args.journal_filter_mode,
+                    use_semantic_scholar=args.semantic_scholar,
+                )
                 records.extend(found)
                 errors.extend(fixture_errors)
-                source_report.record_success("OpenAlex", "T1", hits=len(found), unique_additions=len(found))
+                fixture_payload = json.loads(args.offline_fixture.read_text(encoding="utf-8"))
+                if isinstance(fixture_payload, Mapping) and "openalex" in fixture_payload:
+                    openalex_raw = (fixture_payload.get("openalex") or {}).get("records") or []
+                    semantic_raw = (fixture_payload.get("semantic_scholar") or {}).get("records") or []
+                    crossref_raw = (fixture_payload.get("crossref") or {}).get("records") or []
+                    openalex_fixture_records = [openalex_record(item) for item in openalex_raw]
+                    semantic_fixture_records = [semantic_scholar_record(item) for item in semantic_raw] if args.semantic_scholar else []
+                    openalex_unique = len(deduplicate(openalex_fixture_records))
+                    semantic_unique = max(
+                        0,
+                        len(deduplicate([*openalex_fixture_records, *semantic_fixture_records])) - openalex_unique,
+                    )
+                    source_report.record_success(
+                        "OpenAlex", "T1", hits=len(openalex_raw), unique_additions=openalex_unique
+                    )
+                    source_report.record_success(
+                        "Crossref", "T1", hits=len(crossref_raw), unique_additions=0
+                    )
+                    if args.semantic_scholar:
+                        source_report.record_success(
+                            "Semantic Scholar", "T2", hits=len(semantic_raw), unique_additions=semantic_unique
+                        )
+                else:
+                    source_report.record_success("OpenAlex", "T1", hits=len(found), unique_additions=len(found))
                 if fixture_errors:
                     source_report.record_failure("Crossref", "T1", "; ".join(error.get("error", "unknown error") for error in fixture_errors))
             except Exception as exc:
@@ -2128,7 +2579,10 @@ def _execute_run(
                 source_report.record_failure("OpenAlex", "T1", str(exc))
         elif queries and (not input_paths or args.search_with_import):
             runtime = RetryingHttp(mailto=args.mailto)
-            source_report = preflight_sources(http=runtime)
+            source_report = preflight_sources(
+                http=runtime,
+                endpoints=_preflight_endpoints_for_policy(runtime_source_policy),
+            )
             found, search_errors, rounds = search_records_paginated(
                 queries,
                 limit=limit,
@@ -2136,10 +2590,15 @@ def _execute_run(
                 max_pages=max_pages,
                 pool=pool,
                 strict_only=args.strict_only,
+                journal_filter_mode=args.journal_filter_mode,
                 http_get=runtime.get,
                 checkpoint_root=args.output_dir / "checkpoints",
                 source_report=source_report,
                 use_semantic_scholar=args.semantic_scholar,
+                use_openalex=runtime_source_policy["openalex_discovery"],
+                use_crossref_verification=runtime_source_policy["crossref_verification"],
+                use_crossref_fallback=runtime_source_policy["crossref_fallback"],
+                fallback_on_empty_discovery=runtime_source_policy["fallback_on_empty_discovery"],
                 from_year=args.from_year,
                 to_year=args.to_year,
                 protocol_id=protocol_document["protocol_id"],
@@ -2182,7 +2641,15 @@ def _execute_run(
                 raise SystemExit("--saturation-low-new must be non-negative and --saturation-rounds positive")
             if runtime is None:
                 runtime = RetryingHttp(mailto=args.mailto)
-                merge_source_reports(source_report, preflight_sources(http=runtime))
+                merge_source_reports(
+                    source_report,
+                    preflight_sources(
+                        http=runtime,
+                        endpoints=_preflight_endpoints_for_policy(
+                            runtime_source_policy, citation_only=True
+                        ),
+                    ),
+                )
             expansion = citation_expansion.expand_citations(
                 citation_seeds,
                 http_get=runtime,
@@ -2217,14 +2684,24 @@ def _execute_run(
                 )
             source_report.record_success("OpenAlex", "T1", hits=total_hits, unique_additions=total_unique)
         for record in records:
-            apply_pool_policy(record, pool, args.strict_only)
+            apply_pool_policy(
+                record,
+                pool,
+                args.strict_only,
+                filter_mode=args.journal_filter_mode,
+            )
             apply_year_range(record, args.from_year, args.to_year)
             apply_quality_policy(record)
             if not legacy_invocation:
                 apply_protocol_topic_policy(record, protocol_document)
             elif queries or concept_groups:
                 apply_topic_policy(record, queries, concept_groups)
-        records = rank_records(records, args.ranking, seed_records)
+        records = rank_records(
+            records,
+            args.ranking,
+            seed_records,
+            journal_scope=None if legacy_invocation else protocol_document.get("journal_scope"),
+        )
         source_entries = _source_entries_for_protocol(source_report, protocol_document)
         assessment = run_state.assess_completion(
             "systematic" if args.mode == "systematic" else "quick",
@@ -2266,6 +2743,14 @@ def _execute_run(
             completion=assessment.as_dict(),
             source_entries=source_entries,
         )
+        write_researcher_completion_summary(
+            args.output_dir,
+            records=records,
+            source_entries=source_entries,
+            protocol_document=protocol_document,
+            completion=assessment.as_dict(),
+            errors=errors,
+        )
         queue = []
         if not args.skip_download:
             records, queue = download_records(
@@ -2294,7 +2779,23 @@ def _execute_run(
             details={"records": len(records), "source_errors": len(errors)},
         )
         run_state.save_run_state(state_path, state)
-        print(json.dumps({"records": len(records), "queued": len(queue), "source_errors": len(errors), "completion": assessment.state, "protocol_id": protocol_document["protocol_id"], "output_dir": str(args.output_dir)}))
+        decision_counts = {"include": 0, "exclude": 0, "human-review": 0}
+        for record in records:
+            decision = public_record(record)["decision"]
+            decision_counts[decision] += 1
+        print(json.dumps({
+            "records": len(records),
+            "included_papers": decision_counts["include"],
+            "papers_requiring_confirmation": decision_counts["human-review"],
+            "excluded_papers": decision_counts["exclude"],
+            "queued": len(queue),
+            "source_errors": len(errors),
+            "completion": assessment.state,
+            "result_level": protocol_document.get("source_strategy", "quick"),
+            "journal_scope_preset": protocol_document.get("journal_scope", {}).get("preset"),
+            "protocol_id": protocol_document["protocol_id"],
+            "output_dir": str(args.output_dir),
+        }))
         return 0 if records or not errors else 1
     raise AssertionError("run dispatcher received a non-run command")
 
@@ -2347,25 +2848,34 @@ def _configure_protocol_run(
     inputs = list(search_protocol.resolve_input_files(protocol_document, verify=True))
     args.input = [inputs] if inputs else []
     has_public_discovery = any(
-        item.get("tier") in {"T1", "T2"} and item.get("role") in {"primary", "fallback"}
+        item.get("tier") in {"T1", "T2"}
+        and item.get("role") in {"primary", "fallback", "discovery", "fallback-discovery"}
+        and item.get("availability_hint", "enabled") == "enabled"
         for item in protocol_document.get("source_roles", [])
     )
     args.search_with_import = bool(inputs and args.query and has_public_discovery)
     args.format = "auto"
-    args.journal_profile = getattr(args, "journal_profile", None) or default_journal_profile()
+    journal_scope = protocol_document.get("journal_scope") or {}
+    custom_descriptor = normalize_space(journal_scope.get("custom_profile_path"))
+    if custom_descriptor:
+        args.journal_profile = search_protocol.journal_profile.load_snapshot(custom_descriptor).pool_path
+    else:
+        args.journal_profile = getattr(args, "journal_profile", None) or default_journal_profile()
     args.warning_profile = getattr(args, "warning_profile", None) or default_warning_profile()
     args.from_year = protocol_document["year_range"].get("from")
     args.to_year = protocol_document["year_range"].get("to")
     args.strict_only = protocol_document["journal_pool_mode"] == "strict-only"
+    args.journal_filter_mode = journal_scope.get("filter_mode", "hard")
+    args.journal_scope = dict(journal_scope)
+    args.source_strategy = protocol_document.get("source_strategy", "quick")
+    args.runtime_source_policy = _runtime_source_policy(protocol_document)
     args.limit = pagination["limit"]
     args.per_page = pagination["per_page"]
     args.max_pages = pagination["max_pages"]
-    args.semantic_scholar = any(
-        item.get("source") == "Semantic Scholar" for item in protocol_document.get("source_roles", [])
-    )
+    args.semantic_scholar = args.runtime_source_policy["semantic_scholar"]
     args.seed_doi = []
     args.seed_file = []
-    args.expand_citations = protocol_document.get("workflow") == "recall-and-gap-check"
+    args.expand_citations = args.runtime_source_policy["citation_expansion"]
     args.citation_direction = []
     args.citation_rounds = 1
     args.citation_pages = 1
@@ -2373,7 +2883,11 @@ def _configure_protocol_run(
     args.saturation_rounds = int(protocol_document.get("stopping", {}).get("max_stagnant_rounds", 2)) or 1
     args.ranking = protocol_document["ranking"]
     args.offline_fixture = getattr(args, "offline_fixture", None)
-    args.skip_download = bool(getattr(args, "skip_download", False))
+    args.skip_download = (
+        True
+        if protocol_document.get("protocol_version") == search_protocol.PROTOCOL_VERSION
+        else bool(getattr(args, "skip_download", False))
+    )
     args.mailto = getattr(args, "mailto", None)
     args.review_html = getattr(args, "review_html", None)
     args.min_pdf_bytes = getattr(args, "min_pdf_bytes", 1024)
@@ -2509,6 +3023,9 @@ def main(argv: list[str] | None = None) -> int:
         args.ranking = args.ranking or "composite"
         args.journal_profile = args.journal_profile or default_journal_profile()
         args.warning_profile = args.warning_profile or default_warning_profile()
+        args.journal_filter_mode = "hard"
+        args.journal_scope = {}
+        args.source_strategy = "quick" if args.mode == "quick" else "systematic"
         input_paths = [path for group in args.input for path in group]
         queries = [normalize_space(query) for query in (args.query or []) if normalize_space(query)]
         if not queries and not input_paths and not args.offline_fixture:

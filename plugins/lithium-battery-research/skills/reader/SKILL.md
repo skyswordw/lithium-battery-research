@@ -22,7 +22,7 @@ python3 scripts/reader.py prepare \
   --output-dir <reader-output-dir>
 ```
 
-Finder must first create a `workflow-consent.json` that explicitly approves `reader`. Preparation validates that the consent still matches the confirmed protocol, current paper ledger, and eligible Finder completion state. Never treat search confirmation as reading consent.
+Finder must first create a `workflow-consent.json` that explicitly approves `reader`. Preparation validates that the consent still matches the confirmed search scope, current paper list, and eligible Finder completion state. Never treat search confirmation as reading consent.
 
 Omit `--download-mapping` when Finder already has local full-text paths. Use repeated `--pdf <path>` values to add user-supplied papers. Preparation does not copy or alter PDFs. It creates one structured JSON record per paper under `records/`.
 

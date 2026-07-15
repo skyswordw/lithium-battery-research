@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "profile_id": "lithium-battery-neutral-journals-2025",
+  "profile_version": "2025.1",
+  "as_of": "2025-12-31",
+  "review_due": "2026-12-31",
+  "supersedes": null,
+  "journal_pool_file": "journal-pool.csv",
+  "candidate_label": "2025 CAS major-category zone 1/2 candidate",
+  "candidate_source_categories": {
+    "strict": "neutral-core-candidate",
+    "supplement": "neutral-engineering-candidate"
+  },
+  "expected_counts": {
+    "strict": 43,
+    "supplement": 8,
+    "active_total": 51
+  },
+  "profile_hash": "sha256:2af0a790639d2d2e56becdace5051327cc305c56116983cff2b07694899c979a"
+}

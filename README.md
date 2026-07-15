@@ -1,16 +1,18 @@
 # Lithium Battery Research
 
-A neutral, human-in-the-loop Codex plugin for traceable lithium-battery literature workflows.
+A lithium-battery research workflow layer built on Nature Skills: it turns ambiguous scientific questions into reproducible search plans, domain screening, journal-range policy, and comparable evidence.
+
+General upstream capabilities handle scholarly access, Chrome/CDP, full-text downloading, citation foundations, and document reading. This plugin owns the lithium-specific decisions: cell/module/pack scope, materials/thermal-management/BMS routes, inclusion boundaries, journal-profile governance, seed recall, the Finder paper list, and the Reader evidence structure. If removing the lithium configuration leaves a capability essentially unchanged, that capability belongs upstream rather than in a second local implementation. See [Product Boundary](docs/product-boundary.md).
 
 This repository is also a Codex marketplace. One installation provides five focused Skills:
 
-- `finder`: clarify ambiguous research boundaries, plan reproducible quick or systematic searches, screen topic relevance and publication quality, check seed recall, deduplicate records, and create a versioned paper ledger.
+- `finder`: clarify ambiguous research boundaries, choose source coverage and journal range, run reproducible quick, enhanced, or systematic searches, check seed recall, and create a versioned paper list.
 - `citation`: map manuscript claims to metadata-grounded citation candidates and export RIS, EndNote, or Zotero RDF.
 - `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and Reader handoff.
 - `reader`: read available PDFs with a fixed evidence framework and build claim-linked paper comparisons.
 - `tracker`: maintain incremental literature state and generate weekly or monthly delta reports.
 
-`writing-assistant` remains outside v0.4.1. The plugin never asks for credentials, exports browser secrets, or bypasses paywalls.
+`writing-assistant` remains outside v0.4.2. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
 
 ## Install
 
@@ -26,11 +28,13 @@ Start a new Codex thread after installation so the Skills are loaded.
 ```text
 Help me clarify the scope before finding Research Articles on low-temperature lithium-ion battery heating from the last five calendar years.
 
-Run a systematic search, confirm the scope first, and explain why any seed paper is missing.
+Give me a quick orientation, but first show the primary discovery source, metadata-verification source, journal range, coverage limitation, and expected cost.
 
-Create a reproducible search protocol for pack-level low-temperature heating experiments before searching.
+Run an enhanced search, confirm the scope first, and explain why any seed paper is missing.
 
-Screen this WoS export against the strict journal pool and create a download queue.
+Create a reproducible systematic search plan for pack-level low-temperature heating experiments; accept my WoS or Scopus export and disclose any remaining coverage limits.
+
+Screen this WoS export against the core Top journal range and create a paper list.
 
 Download the included papers from this Finder run with Nature Downloader and my authorized Chrome session.
 
@@ -39,19 +43,22 @@ Read the PDFs in this Finder result and compare their models, evidence, and limi
 Track this search every month and report only newly included papers.
 ```
 
-## Journal Policy
+## Journal Range
 
-The bundled neutral profile contains 51 active journals:
+The bundled neutral profile contains 51 active journals: 43 strict candidates and 8 engineering supplements. Finder exposes four research-purpose presets:
 
-- 43 strict candidates labelled `2025-cas-major-zone-1-candidate`.
-- 8 supplement candidates labelled `2025-cas-major-zone-2-candidate`.
+- `core-top`: hard-filter to the 43 strict candidates; shown as "核心 Top（2025 大类一区候选）".
+- `core-engineering`: hard-filter to all 51 candidates for thermal-management, BMS, vehicle, and engineering-review work.
+- `broad-ranked`: retain journals outside the profile and use profile membership only for ordering; recommended for quick orientation.
+- `custom`: generate a versioned project profile from a researcher-provided list, with an explicit hard or ranking-only choice.
 
-These labels are configuration candidates, not a redistribution of the official CAS ranking table and not a claim of institutional verification. Historical CAS warning-list matches are excluded before journal-pool, date, topic, and document-type filtering. Review, Perspective, Editorial, and Conference Paper records are excluded by default.
+These labels are static configuration candidates, not a redistribution of an official CAS/JCR table, a live ranking claim, or institutional verification. Journal tier is not paper quality or evidence strength. Historical warning-list matches and retracted papers remain independent hard exclusions. Review, Perspective, Editorial, and Conference Paper records are excluded by default.
 
-## Data And Access
+## Sources And Coverage
 
-- Public discovery: OpenAlex, with optional Semantic Scholar expansion.
-- DOI and metadata cross-checks: Crossref.
+- Quick orientation: OpenAlex is the primary discovery source; Crossref verifies metadata and becomes fallback discovery only if the primary source fails. Semantic Scholar is disabled and WoS/Scopus are unprovided unless configured. This is not a systematic-completeness claim.
+- Enhanced discovery: OpenAlex and Semantic Scholar act as independent discovery sources; Crossref remains verification/fallback, with optional seeds and citation expansion.
+- Systematic work: use enhanced public sources and preserve per-source additions, failures, seeds, and stopping reasons; WoS/Scopus are user-supplied imports, not online login searches. Without those exports, results are reported as a limited systematic search.
 - Imports: CSV, TSV, RIS, BibTeX, WoS, and Scopus exports.
 - Full text: the bundled Nature Downloader handles lawful OA and institution-authorized downloads through the user's Chrome session, school configuration, CDP page scanning, PDF writing, and upstream status codes.
 - Runtime dependency: Node.js 22+, Python 3, Chrome remote debugging, and the separately installed `web-access-main` CDP proxy.
@@ -63,13 +70,15 @@ These labels are configuration candidates, not a redistribution of the official 
 ./scripts/test.sh
 ```
 
-The test suite covers Search Protocol 1.1 and v1.0 compatibility, Finder schema v2, scope and cost gates, the upstream Nature Downloader Node/Python tests, Finder-to-download mapping, the offline IEEE route fixture, Reader mapping consumption, citation exports, Tracker state, and release structure.
+The test suite covers Search Protocol 1.2 plus 1.0/1.1 compatibility, Finder schema v2, scope and cost gates, journal profiles, source roles, the upstream Nature Downloader Node/Python tests, Finder-to-full-text mapping, the offline IEEE route fixture, Reader mapping consumption, citation exports, Tracker state, and release structure.
 
 ## 中文说明
 
-这是一个面向锂电研究场景的中性 Codex 插件集合，覆盖论文检索整理、引文候选、合法全文获取、全文证据阅读和增量跟踪。Finder 会先帮助研究人员确认真正影响检索质量的边界，再把范围固化为可复现协议；未经确认不会开始检索，也不会自动串联其他 Skill。
+这是一个建立在 Nature Skills 通用能力之上的锂电科研工作流，覆盖论文检索整理、引文候选、合法全文获取、全文证据阅读和增量跟踪。通用上游负责数据库访问、Chrome/CDP、全文下载、通用引用和文档读取；本插件负责锂电问题建模、cell/module/pack 层级、材料/热管理/BMS 路由、纳排边界、期刊范围治理、种子召回、Finder 论文清单和 Reader 证据结构。
 
-内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 以 Nature Downloader 为主体，复用用户已授权的 Chrome/CDP 会话处理开放获取、机构授权、学校配置、PDF 写入和上游状态；Finder 适配层只生成最小下载映射，Reader 再消费成功文件。插件不会读取或导出账号、Cookie、Token、Authorization 或浏览器存储。
+Finder 会先展示研究目的、期刊范围、来源角色、查全限制、精确年份和执行成本；未经确认不会检索，也不会自动串联其他 Skill。快速摸底默认采用 `broad-ranked`，避免仅因不在 51 本候选中而漏掉新工程研究。完成后交付论文清单、文献筛选记录、纳入论文和待确认论文，并分别询问是否查漏、收紧范围、获取全文、结构化阅读或补充引用。
+
+内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 以 Nature Downloader 为主体，复用用户已授权的 Chrome/CDP 会话处理开放获取、机构授权、学校配置、PDF 写入和上游状态；Finder 适配层只生成最小全文文件对应表，Reader 再消费成功文件。插件不会读取或导出账号、Cookie、Token、Authorization 或浏览器存储。
 
 ## License
 

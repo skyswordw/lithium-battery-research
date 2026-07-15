@@ -91,7 +91,7 @@ def _script_safe_json(value: Mapping[str, object]) -> str:
     )
 
 
-def render_review_html(ledger: Ledger, *, title: str = "Candidate paper review") -> str:
+def render_review_html(ledger: Ledger, *, title: str = "文献筛选记录") -> str:
     """Render a validated ledger as a self-contained offline review page."""
 
     _validate_ledger(ledger)
@@ -109,7 +109,7 @@ def generate_review_html(
     ledger_path: str | Path,
     output_path: str | Path | None = None,
     *,
-    title: str = "Candidate paper review",
+    title: str = "文献筛选记录",
 ) -> Path:
     """Read a ledger and write its deterministic offline review page."""
 
@@ -123,11 +123,11 @@ def generate_review_html(
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Generate an offline candidate-paper review page from a Finder v2 ledger."
+        description="Generate an offline literature-screening page from the Finder paper list."
     )
     parser.add_argument("ledger", type=Path, help="schema v2 02-paper-ledger.csv")
     parser.add_argument("--output", type=Path, help=f"HTML path (default: {DEFAULT_OUTPUT_NAME})")
-    parser.add_argument("--title", default="Candidate paper review", help="page title")
+    parser.add_argument("--title", default="文献筛选记录", help="page title")
     return parser
 
 

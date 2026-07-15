@@ -37,8 +37,8 @@ NON_RESEARCH_TYPES = {
     "book chapter", "letter", "preprint",
 }
 RESEARCH_ABSTRACT_PATTERNS = (
-    re.compile(r"\b(?:we|this (?:study|work|paper))\s+(?:investigat|develop|propos|present|demonstrat|evaluat|measur|test|design|model)", re.I),
-    re.compile(r"\b(?:experiment(?:al|s)?|methodology|materials and methods|test bench|prototype|dataset)\b", re.I),
+    re.compile(r"\b(?:we|this (?:study|work|paper))\s+(?:investigat|develop|propos|present|demonstrat|evaluat|validat|measur|test|design|model)", re.I),
+    re.compile(r"\b(?:experiment(?:al(?:ly)?|s)?|methodology|materials and methods|test bench|prototype|dataset)\b", re.I),
     re.compile(r"\b(?:results (?:show|indicate|demonstrate)|was measured|were measured|is validated|was validated)\b", re.I),
 )
 REVIEW_ABSTRACT_PATTERN = re.compile(

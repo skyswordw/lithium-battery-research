@@ -1,0 +1,38 @@
+{
+  "research_question": "我的博士课题关注极寒环境下磷酸铁锂电池包的低温交流自加热，希望梳理 2020-2026 年同时报告升温速率、能耗和温差且有台架实验的研究，并排除纯材料改性、保温和仅仿真工作。",
+  "reference_date": "2026-07-15",
+  "mode": "quick",
+  "workflow": "quick-search",
+  "research_purpose": "core-evidence",
+  "battery_chemistries": ["lithium iron phosphate"],
+  "materials": [],
+  "system_levels": ["pack"],
+  "operating_conditions": ["subzero temperature"],
+  "interventions": ["AC internal heating"],
+  "outcomes": ["heating rate", "energy consumption", "temperature uniformity"],
+  "evidence_types": ["experimental validation"],
+  "study_designs": ["bench experiment"],
+  "inclusion_criteria": ["Research Article", "pack-level experiment"],
+  "exclusion_criteria": ["material modification only", "insulation only", "simulation only", "Review", "Conference Paper"],
+  "year_range": {"from": 2020, "to": 2026},
+  "journal_scope_preset": "core-engineering",
+  "source_strategy": "enhanced",
+  "concept_groups": {
+    "required": [
+      {"name": "battery", "terms": ["lithium iron phosphate battery", "LFP battery"]},
+      {"name": "condition", "terms": ["low temperature", "subzero"]},
+      {"name": "intervention", "terms": ["AC heating", "internal heating"]}
+    ],
+    "optional": [
+      {"name": "outcomes", "terms": ["heating rate", "energy consumption", "temperature uniformity"]}
+    ],
+    "exclude": [
+      {"name": "non-active-heating", "terms": ["material modification only", "insulation only"]}
+    ]
+  },
+  "ranking": "composite",
+  "pagination": {"limit": 100, "per_page": 100, "max_pages": 1},
+  "stopping": {"rule": "configured queries and pages completed", "max_stagnant_rounds": 2},
+  "assumptions": [],
+  "unresolved_questions": []
+}

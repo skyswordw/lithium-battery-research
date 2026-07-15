@@ -1,5 +1,5 @@
 name: downloader
-version: 0.4.1
+version: 0.4.2
 description: >
   Adapt the Nature Downloader for Finder include records, authorized Chrome/CDP
   downloads, school configuration, upstream status handling, and Reader handoff.

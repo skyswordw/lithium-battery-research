@@ -16,7 +16,7 @@ The following list is exhaustive for the pinned import.
 
 - `SKILL.md`: rename the Skill to `downloader` and use a thin Router for the lithium-battery Finder-to-Reader adapters and maintenance boundaries.
 - `references/upstream-workflow.md`: preserve the pinned upstream `SKILL.md` byte-for-byte, including its complete 587-line operating protocol. Its SHA-256 is `130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e`. `README.md` and `README_EN.md` remain the shorter upstream overviews and are not substitutes for this workflow.
-- `agents/openai.yaml` and `manifest.yaml`: use the local Skill name, UI text, version `0.4.1`, and explicit loading conditions for the complete upstream workflow.
+- `agents/openai.yaml` and `manifest.yaml`: use the local Skill name, UI text, plugin-aligned version `0.4.2`, and explicit loading conditions for the complete upstream workflow.
 - `scripts/finder_adapter.py`: read Finder `02-paper-ledger.csv`, process only included records, invoke the upstream DOI/title CLI, and write `download-mapping.csv` with `record_id,doi,file_path,status`.
 - `scripts/preflight.mjs`: provide an advisory visibility check for Node, Python, the external `web-access-main/scripts/check-deps.mjs`, and the CDP proxy. It is not invoked by the adapter or upstream CLI, does not install anything, and does not change upstream execution semantics.
 - `scripts/lib/ieee.mjs`: identify `10.1109` DOI routes and filter IEEE PDF candidates found in a rendered page.
@@ -30,8 +30,8 @@ All other files under `skills/downloader`, including `LICENSE`, are byte-for-byt
 ### Outside `skills/downloader`
 
 - `skills/reader/SKILL.md`, `skills/reader/scripts/reader.py`, and `skills/reader/tests/test_reader.py`: accept the minimal mapping by `record_id` and consume only Nature Downloader PDF success statuses.
-- `.codex-plugin/plugin.json`, root `README.md`, `THIRD_PARTY_NOTICES.md`, `scripts/test.sh`, and `scripts/validate_release.py`: describe, test, attribute, and validate the 0.4.1 integration. Release validation also pins the byte-for-byte upstream workflow reference.
-- `skills/finder/manifest.yaml`, `skills/finder/scripts/finder.py`, and `tests/test_finder_v03_contract.py`: update release-version metadata only; Finder behavior is unchanged.
+- `.codex-plugin/plugin.json`, root `README.md`, `THIRD_PARTY_NOTICES.md`, `scripts/test.sh`, and `scripts/validate_release.py`: describe, test, attribute, and validate the plugin integration. Release validation also pins the byte-for-byte upstream workflow reference.
+- `skills/finder/manifest.yaml`, `skills/finder/scripts/finder.py`, and Finder tests: integrate the plugin-level Finder contract. Finder's independent v0.4.2 journal-scope and source-policy changes are not part of, and do not modify, the Nature Downloader adaptation.
 - `docs/upstream-capability-audit.md`: record a non-implementing Citation/Finder/Reader capability audit and follow-up order.
 - Remove the previous Downloader implementation, references, fixtures, tests, and v0.3.2 Downloader eval pack. No compatibility or migration layer is retained.
 

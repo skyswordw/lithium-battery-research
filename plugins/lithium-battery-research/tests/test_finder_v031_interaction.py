@@ -50,7 +50,7 @@ class FinderV031ProtocolTests(unittest.TestCase):
 
     def test_vague_question_produces_five_question_draft_and_explicit_dates(self) -> None:
         planned = protocol.normalize_intake(self.intake(), base_dir=FIXTURES)
-        self.assertEqual("1.1", planned["protocol_version"])
+        self.assertEqual("1.2", planned["protocol_version"])
         self.assertEqual("draft", planned["status"])
         self.assertIsNone(planned["confirmation"])
         scope = planned["scope_review"]

@@ -192,12 +192,12 @@ def read_download_mapping(path: Path) -> dict[str, dict[str, str]]:
     if rows:
         missing = sorted(required - set(rows[0]))
         if missing:
-            raise ReaderError("download mapping is missing fields: " + ", ".join(missing))
+            raise ReaderError("full-text file map is missing fields: " + ", ".join(missing))
     mapping: dict[str, dict[str, str]] = {}
     for row in rows:
         record_id = clean(row.get("record_id"))
         if not record_id or record_id in mapping:
-            raise ReaderError("download mapping has a missing or duplicate record_id")
+            raise ReaderError("full-text file map has a missing or duplicate record_id")
         mapping[record_id] = row
     return mapping
 
@@ -325,7 +325,7 @@ def prepare(args: argparse.Namespace) -> int:
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, [])
     source_line = display_path(ledger) if ledger is not None else "user-supplied PDFs"
     if download_mapping is not None:
-        source_line += f"; download mapping: {display_path(download_mapping)}"
+        source_line += f"; full-text file map: {display_path(download_mapping)}"
     handoff_line = "verified" if inferred_finder_dir is not None else "not applicable"
     available = sum(item["pdf_status"] == "available" for item in items)
     output.joinpath("00-reader-intake.md").write_text(
@@ -681,7 +681,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     prepare_parser = subparsers.add_parser("prepare", help="create a reader workspace")
     prepare_parser.add_argument("--finder-dir", help="Finder output directory")
-    prepare_parser.add_argument("--ledger", help="Finder-compatible paper ledger CSV")
+    prepare_parser.add_argument("--ledger", help="Finder-compatible paper list CSV")
     prepare_parser.add_argument("--workflow-consent", help="explicit Finder workflow-consent.json path")
     prepare_parser.add_argument(
         "--download-mapping",

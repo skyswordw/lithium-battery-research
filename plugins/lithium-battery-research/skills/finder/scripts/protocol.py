@@ -1,4 +1,4 @@
-"""Deterministic Search Protocol 1.1 helpers for Finder.
+"""Deterministic Search Protocol 1.2 helpers for Finder.
 
 The language model proposes an intake. This module owns normalization, query
 compilation, protocol identity, confirmation, and execution gates so those
@@ -14,12 +14,22 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import sys
 import tempfile
 from typing import Any, Iterable, Mapping, Sequence
 
 
-PROTOCOL_VERSION = "1.1"
+SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+import journal_profile
+import source_policy
+
+
+PROTOCOL_VERSION = "1.2"
 LEGACY_PROTOCOL_VERSION = "1.0"
+LEGACY_PROTOCOL_VERSIONS = ("1.0", "1.1")
 PROTOCOL_ID_PREFIX = "sp1-"
 PROTOCOL_STATUSES = ("draft", "confirmed")
 MODES = ("quick", "systematic", "import")
@@ -29,14 +39,26 @@ WORKFLOWS = (
     "import-and-screen",
     "recall-and-gap-check",
 )
-JOURNAL_POOL_MODES = ("strict-and-supplement", "strict-only")
+JOURNAL_POOL_MODES = ("strict-and-supplement", "strict-only", "broad-ranked", "custom")
+RESEARCH_PURPOSES = ("orientation", "core-evidence", "engineering-review", "institution-policy")
 RANKING_MODES = ("relevance", "latest", "citations", "composite", "seed-similarity")
 SOURCE_TIERS = ("T1", "T2", "T3", "manual")
-SOURCE_ROLES = ("primary", "verification", "fallback", "import", "manual-access")
+SOURCE_ROLES = source_policy.SOURCE_ROLES
+LEGACY_SOURCE_ROLES = tuple(source_policy.LEGACY_ROLE_MAP)
+SOURCE_STRATEGIES = source_policy.SOURCE_STRATEGIES
 CONFIRMATION_KINDS = ("explicit",)
 CONFIRMATION_CHOICES = ("defaults", "resolved")
 SCOPE_STATES = ("needs-review", "ready", "defaults-accepted", "resolved")
 DOWNSTREAM_STAGES = ("reader", "citation", "downloader")
+AUTO_SCOPE_GROUP_NAMES = frozenset(
+    {
+        "battery-system",
+        "temperature-condition",
+        "heating-scope",
+        "battery-chemistry",
+        "scope-priorities",
+    }
+)
 
 IDENTITY_EXCLUDED_FIELDS = frozenset({"protocol_id", "status", "confirmation"})
 SCIENTIFIC_LIST_FIELDS = (
@@ -136,6 +158,37 @@ SCOPE_QUESTION_DEFINITIONS: tuple[dict[str, Any], ...] = (
         "default": ["experimental-preferred"],
         "risk_code": "evidence-mix",
         "risk": "Allowing modeling studies improves technical coverage but does not guarantee experimental validation.",
+    },
+    {
+        "id": "battery-chemistry",
+        "field": "battery_chemistries",
+        "prompt": "Which battery chemistries should define the research scope?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "lithium-ion-general", "label": "Lithium-ion, chemistry not restricted"},
+            {"value": "lfp", "label": "Lithium iron phosphate (LFP)"},
+            {"value": "nickel-rich", "label": "Nickel-rich layered oxides"},
+            {"value": "solid-state", "label": "Solid-state lithium batteries"},
+        ],
+        "default": ["lithium-ion-general"],
+        "risk_code": "chemistry-boundary-open",
+        "risk": "Leaving chemistry broad improves orientation but may combine studies with different operating constraints.",
+    },
+    {
+        "id": "research-route",
+        "field": "interventions",
+        "prompt": "Which lithium-battery research routes should be explored first?",
+        "selection_mode": "multiple",
+        "options": [
+            {"value": "materials", "label": "Materials and interfaces"},
+            {"value": "thermal-management", "label": "Thermal management"},
+            {"value": "bms", "label": "Battery management and estimation"},
+            {"value": "safety", "label": "Safety and failure"},
+            {"value": "aging", "label": "Aging and lifetime"},
+        ],
+        "default": ["materials", "thermal-management", "bms", "safety", "aging"],
+        "risk_code": "research-route-broad",
+        "risk": "A broad route map is suitable for orientation but creates substantial screening noise.",
     },
 )
 
@@ -256,17 +309,56 @@ def compile_queries(concept_groups: Mapping[str, Any]) -> list[str]:
     return list(dict.fromkeys(queries))
 
 
-def _normalize_source_roles(value: Any, mode: str) -> list[dict[str, Any]]:
-    entries = value if isinstance(value, Sequence) and not isinstance(value, (str, bytes)) else []
+def _source_tier(source: str, role: str) -> str:
+    source_key = source.casefold()
+    if role == "manual-access":
+        return "manual"
+    if role == "import" or source_key in {"wos", "scopus", "user import", "file import"}:
+        return "T3"
+    if source_key in {"semantic scholar", "publisher metadata"}:
+        return "T2"
+    return "T1"
+
+
+def _normalize_source_roles(
+    value: Any,
+    mode: str,
+    *,
+    resolved_policy: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    entries = list(value) if isinstance(value, Sequence) and not isinstance(value, (str, bytes)) else []
     if not entries and mode == "import":
         entries = [
-            {"source": "User import", "tier": "T3", "role": "import", "required": True},
+            {
+                "source": "User import",
+                "tier": "T3",
+                "role": "import",
+                "required": True,
+                "availability_hint": "enabled",
+                "activation": "when-provided",
+                "counts_discovery_contribution": True,
+            },
         ]
-    elif not entries:
-        entries = [
-            {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True},
-            {"source": "Crossref", "tier": "T1", "role": "verification", "required": True},
-        ]
+    elif not entries and resolved_policy:
+        entries = list(resolved_policy.get("sources", []))
+    elif entries and resolved_policy and mode != "import":
+        represented: set[tuple[str, str]] = set()
+        for entry in entries:
+            if not isinstance(entry, Mapping):
+                continue
+            try:
+                role = source_policy.normalize_source_role(entry.get("role") or "discovery")
+            except source_policy.SourcePolicyError:
+                continue
+            represented.add((_clean_text(entry.get("source")).casefold(), role))
+        entries.extend(
+            entry
+            for entry in resolved_policy.get("sources", [])
+            if (
+                _clean_text(entry.get("source")).casefold(),
+                source_policy.normalize_source_role(entry.get("role")),
+            ) not in represented
+        )
     roles: list[dict[str, Any]] = []
     for entry in entries:
         if not isinstance(entry, Mapping):
@@ -274,14 +366,20 @@ def _normalize_source_roles(value: Any, mode: str) -> list[dict[str, Any]]:
         source = _clean_text(entry.get("source"))
         if not source:
             continue
-        roles.append(
-            {
-                "source": source,
-                "tier": _clean_text(entry.get("tier")) or "T1",
-                "role": _clean_text(entry.get("role")) or "primary",
-                "required": bool(entry.get("required", False)),
-            }
-        )
+        try:
+            role = source_policy.normalize_source_role(entry.get("role") or "discovery")
+        except source_policy.SourcePolicyError as exc:
+            raise ProtocolError(str(exc)) from exc
+        normalized = {
+            "source": source,
+            "tier": _clean_text(entry.get("tier")) or _source_tier(source, role),
+            "role": role,
+            "required": bool(entry.get("required", False)),
+        }
+        for field in ("availability_hint", "activation", "counts_discovery_contribution"):
+            if field in entry:
+                normalized[field] = entry[field]
+        roles.append(normalized)
     roles.sort(key=lambda item: (item["tier"], item["source"].casefold(), item["role"]))
     return roles
 
@@ -435,6 +533,105 @@ def _normalize_stopping(value: Any, mode: str) -> dict[str, Any]:
     return {"rule": rule, "max_stagnant_rounds": max_stagnant_rounds}
 
 
+def _research_purpose(intake: Mapping[str, Any], question: str, mode: str) -> str:
+    explicit = _clean_text(intake.get("research_purpose")).casefold()
+    if explicit:
+        if explicit not in RESEARCH_PURPOSES:
+            raise ProtocolError(
+                "research_purpose must be one of: " + ", ".join(RESEARCH_PURPOSES)
+            )
+        return explicit
+    text = question.casefold()
+    if _clean_text(intake.get("journal_pool_mode")).casefold() == "custom" or any(
+        marker in text for marker in ("institution policy", "机构期刊", "单位期刊", "自定义期刊")
+    ):
+        return "institution-policy"
+    if any(marker in text for marker in ("engineering review", "工程综述", "车辆工程", "热管理综述")):
+        return "engineering-review"
+    if mode == "systematic" or any(
+        marker in text for marker in ("core evidence", "核心证据", "核心 top", "top journals")
+    ):
+        return "core-evidence"
+    return "orientation"
+
+
+def _default_journal_preset(purpose: str) -> str:
+    return {
+        "orientation": "broad-ranked",
+        "core-evidence": "core-top",
+        "engineering-review": "core-engineering",
+        "institution-policy": "custom",
+    }[purpose]
+
+
+def _journal_scope(
+    intake: Mapping[str, Any], purpose: str, base_dir: Path | None
+) -> dict[str, Any]:
+    supplied = intake.get("journal_scope")
+    supplied = supplied if isinstance(supplied, Mapping) else {}
+    legacy_mode = _clean_text(intake.get("journal_pool_mode")).casefold()
+    preset = _clean_text(supplied.get("preset") or intake.get("journal_scope_preset"))
+    preset = preset or legacy_mode or _default_journal_preset(purpose)
+    custom_path = _clean_text(
+        supplied.get("custom_profile_path") or intake.get("custom_journal_profile")
+    )
+    if custom_path:
+        path = Path(custom_path).expanduser()
+        if not path.is_absolute() and base_dir is not None:
+            path = base_dir / path
+        custom_path = str(path.resolve(strict=False))
+    filter_mode = _clean_text(supplied.get("filter_mode") or intake.get("journal_filter_mode")) or None
+    try:
+        return journal_profile.resolve_journal_scope(
+            preset,
+            custom_profile_path=custom_path or None,
+            filter_mode=filter_mode,
+        )
+    except journal_profile.JournalProfileError as exc:
+        raise ProtocolError(str(exc)) from exc
+
+
+def _journal_pool_mode_for_scope(scope: Mapping[str, Any]) -> str:
+    return {
+        "core-top": "strict-only",
+        "core-engineering": "strict-and-supplement",
+        "broad-ranked": "broad-ranked",
+        "custom": "custom",
+    }[str(scope["preset"])]
+
+
+def _source_strategy(intake: Mapping[str, Any], mode: str, purpose: str) -> str:
+    explicit = _clean_text(intake.get("source_strategy"))
+    if explicit:
+        try:
+            return source_policy.normalize_source_strategy(explicit)
+        except source_policy.SourcePolicyError as exc:
+            raise ProtocolError(str(exc)) from exc
+    if mode == "systematic":
+        return "systematic"
+    if purpose in {"core-evidence", "engineering-review"}:
+        return "enhanced"
+    return "quick"
+
+
+def _assert_mode_source_strategy(mode: str, strategy: str) -> None:
+    if mode == "quick" and strategy == "systematic":
+        raise ProtocolError("quick mode cannot use the systematic source strategy")
+    if mode == "systematic" and strategy != "systematic":
+        raise ProtocolError("systematic mode requires the systematic source strategy")
+
+
+def _provided_import_sources(input_files: Sequence[Mapping[str, Any]]) -> list[str]:
+    provided = []
+    for item in input_files:
+        name = Path(_clean_text(item.get("path"))).name.casefold()
+        if "wos" in name or "web-of-science" in name:
+            provided.append("WoS")
+        if "scopus" in name:
+            provided.append("Scopus")
+    return sorted(set(provided))
+
+
 def _is_low_temperature_heating(question: str) -> bool:
     text = question.casefold()
     return any(marker in text for marker in LOW_TEMPERATURE_MARKERS) and any(
@@ -490,6 +687,23 @@ def _values_for_question(question_id: str, values: Sequence[str]) -> dict[str, l
             "evidence_types": ["experiment", "modeling"],
             "study_designs": ["experimental research", "modeling research"],
         }
+    if question_id == "battery-chemistry":
+        labels = {
+            "lithium-ion-general": "lithium-ion",
+            "lfp": "lithium iron phosphate",
+            "nickel-rich": "nickel-rich layered oxide",
+            "solid-state": "solid-state lithium battery",
+        }
+        return {"battery_chemistries": [labels[value] for value in values]}
+    if question_id == "research-route":
+        labels = {
+            "materials": "materials and interfaces",
+            "thermal-management": "thermal management",
+            "bms": "battery management and estimation",
+            "safety": "safety and failure",
+            "aging": "aging and lifetime",
+        }
+        return {"interventions": [labels[value] for value in values]}
     raise ProtocolError(f"unknown scope question: {question_id}")
 
 
@@ -531,7 +745,7 @@ def _relative_date_range(
 
 
 def _scope_review(
-    intake: Mapping[str, Any], question: str, *, low_temperature_heating: bool
+    intake: Mapping[str, Any], question: str, *, low_temperature_heating: bool, mode: str
 ) -> tuple[dict[str, Any], dict[str, list[str]]]:
     supplied_fields = {
         field for field in SCIENTIFIC_LIST_FIELDS if _unique_strings(intake.get(field, []))
@@ -540,7 +754,9 @@ def _scope_review(
     applied: dict[str, list[str]] = {}
     text = question.casefold()
     eligible_ids: set[str] = set()
-    if low_temperature_heating:
+    if mode == "import":
+        eligible_ids = set()
+    elif low_temperature_heating:
         eligible_ids = {item["id"] for item in SCOPE_QUESTION_DEFINITIONS}
     else:
         if any(marker in text for marker in ("battery", "cell", "pack", "电池", "电芯", "模组")):
@@ -549,6 +765,8 @@ def _scope_review(
             eligible_ids.add("heating-route")
         if question:
             eligible_ids.add("experimental-evidence")
+            eligible_ids.add("battery-chemistry")
+            eligible_ids.add("research-route")
     for definition in SCOPE_QUESTION_DEFINITIONS:
         if definition["id"] in eligible_ids:
             if definition["field"] in supplied_fields:
@@ -610,7 +828,92 @@ def _synthesized_concept_groups(
     }
 
 
-def _execution_plan(protocol_fields: Mapping[str, Any], requested_stages: Sequence[str]) -> dict[str, Any]:
+def _scope_question_terms(question_id: str, values: Sequence[str]) -> list[str]:
+    mapped = _values_for_question(question_id, values)
+    terms = [term for field_values in mapped.values() for term in field_values]
+    if question_id == "system-level":
+        terms.extend(f"battery {value}" for value in values)
+    elif question_id == "battery-chemistry":
+        synonyms = {
+            "lithium-ion-general": ["lithium-ion battery", "Li-ion battery"],
+            "lfp": ["lithium iron phosphate", "LFP"],
+            "nickel-rich": ["nickel-rich layered oxide", "nickel-rich cathode"],
+            "solid-state": ["solid-state lithium battery", "solid-state battery"],
+        }
+        terms.extend(term for value in values for term in synonyms[value])
+    return _unique_strings(terms)
+
+
+def _merge_named_concept_group(
+    groups: list[dict[str, Any]], name: str, terms: Sequence[str]
+) -> None:
+    merged_terms = list(terms)
+    retained: list[dict[str, Any]] = []
+    for group in groups:
+        if _clean_text(group.get("name")).casefold() == name.casefold():
+            merged_terms.extend(group.get("terms", []))
+        else:
+            retained.append(group)
+    retained.append({"name": name, "terms": _unique_strings(merged_terms)})
+    groups[:] = retained
+
+
+def _apply_scope_concepts(
+    concept_groups: Mapping[str, Any],
+    scope_review: Mapping[str, Any],
+    *,
+    mode: str,
+) -> dict[str, list[dict[str, Any]]]:
+    """Compile declared scope choices into the query and topic-screening contract."""
+
+    normalized = _normalize_concept_groups(concept_groups)
+    chemistry_terms: list[str] = []
+    priority_terms: list[str] = []
+    searchable_questions = {
+        "system-level",
+        "heating-route",
+        "priority-outcomes",
+        "experimental-evidence",
+        "battery-chemistry",
+        "research-route",
+    }
+    questions = scope_review.get("questions", [])
+    if not isinstance(questions, Sequence) or isinstance(questions, (str, bytes)):
+        return normalized
+    for question in questions:
+        if not isinstance(question, Mapping) or question.get("id") not in searchable_questions:
+            continue
+        values = question.get("answer") or question.get("default") or []
+        if not isinstance(values, Sequence) or isinstance(values, (str, bytes)):
+            continue
+        terms = _scope_question_terms(str(question["id"]), list(values))
+        if question["id"] == "battery-chemistry":
+            chemistry_terms.extend(terms)
+        else:
+            priority_terms.extend(terms)
+    if chemistry_terms:
+        _merge_named_concept_group(
+            normalized["required"], "battery-chemistry", chemistry_terms
+        )
+    if priority_terms:
+        if mode == "quick":
+            priority_terms.extend(
+                term
+                for group in normalized["optional"]
+                for term in group.get("terms", [])
+            )
+            normalized["optional"] = []
+        _merge_named_concept_group(
+            normalized["optional"], "scope-priorities", priority_terms
+        )
+    return _normalize_concept_groups(normalized)
+
+
+def _execution_plan_v11(
+    protocol_fields: Mapping[str, Any], requested_stages: Sequence[str]
+) -> dict[str, Any]:
+    """Return the frozen Search Protocol 1.1 execution-plan calculation."""
+
     query_count = len(protocol_fields.get("compiled_queries", []))
     pages_per_query = int(protocol_fields.get("pagination", {}).get("max_pages", 1))
     source_count = sum(
@@ -638,6 +941,52 @@ def _execution_plan(protocol_fields: Mapping[str, Any], requested_stages: Sequen
         "requested_stages": ["finder", *requested_stages],
         "authorized_stages": [],
     }
+
+
+def _execution_plan_v12(
+    protocol_fields: Mapping[str, Any], requested_stages: Sequence[str]
+) -> dict[str, Any]:
+    query_count = len(protocol_fields.get("compiled_queries", []))
+    pages_per_query = int(protocol_fields.get("pagination", {}).get("max_pages", 1))
+    discovery_roles = {"discovery", "fallback-discovery", "citation-expansion", "import", "primary", "fallback"}
+    active_sources = {
+        _clean_text(role.get("source")).casefold()
+        for role in protocol_fields.get("source_roles", [])
+        if role.get("role") in discovery_roles
+        and role.get("availability_hint", "enabled") == "enabled"
+        and _clean_text(role.get("source"))
+    }
+    source_count = len(active_sources)
+    page_count = query_count * pages_per_query
+    request_limit = page_count * max(source_count, 1)
+    verification_sources = {
+        _clean_text(role.get("source")).casefold()
+        for role in protocol_fields.get("source_roles", [])
+        if role.get("role") in {"metadata-verification", "verification"}
+        and role.get("availability_hint", "enabled") == "enabled"
+    }
+    if "crossref" in verification_sources:
+        request_limit += query_count * int(protocol_fields.get("pagination", {}).get("limit", 0))
+    duration_class = "short" if request_limit <= 6 else "medium" if request_limit <= 30 else "long"
+    if requested_stages or protocol_fields.get("workflow") == "recall-and-gap-check":
+        duration_class = "long"
+    return {
+        "query_count": query_count,
+        "page_count": page_count,
+        "request_limit": request_limit,
+        "record_limit": int(protocol_fields.get("pagination", {}).get("limit", 0)),
+        "duration_class": duration_class,
+        "requested_stages": ["finder", *requested_stages],
+        "authorized_stages": [],
+    }
+
+
+def _execution_plan(
+    protocol_fields: Mapping[str, Any], requested_stages: Sequence[str]
+) -> dict[str, Any]:
+    if protocol_fields.get("protocol_version") == "1.1":
+        return _execution_plan_v11(protocol_fields, requested_stages)
+    return _execution_plan_v12(protocol_fields, requested_stages)
 
 
 def substantive_protocol(protocol: Mapping[str, Any]) -> dict[str, Any]:
@@ -670,7 +1019,7 @@ def normalize_intake(
     *,
     base_dir: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Normalize an LLM/user intake into a draft Search Protocol 1.1.
+    """Normalize an LLM/user intake into a draft Search Protocol 1.2.
 
     Caller-supplied compiled queries, identity, status, and confirmation are
     ignored. This prevents unvalidated model output from becoming executable.
@@ -686,9 +1035,10 @@ def normalize_intake(
         "import": "import-and-screen",
     }.get(mode, "quick-search")
     question = _clean_text(intake.get("research_question", intake.get("question")))
+    research_purpose = _research_purpose(intake, question, mode)
     low_temperature_heating = _is_low_temperature_heating(question)
     scope_review, inferred_fields = _scope_review(
-        intake, question, low_temperature_heating=low_temperature_heating
+        intake, question, low_temperature_heating=low_temperature_heating, mode=mode
     )
     field_values = {}
     for field in SCIENTIFIC_LIST_FIELDS:
@@ -708,11 +1058,26 @@ def normalize_intake(
         _normalize_concept_groups(intake.get("concept_groups", {})),
         field_values,
     )
+    concept_groups = _apply_scope_concepts(
+        concept_groups, scope_review, mode=mode
+    )
     if not concept_groups["required"] and question and mode == "quick":
         concept_groups["required"] = [{"name": "research-question", "terms": [question]}]
 
     input_files, missing_files = _normalize_input_files(
         intake.get("input_files", intake.get("inputs", [])), base
+    )
+    journal_scope = _journal_scope(intake, research_purpose, base)
+    source_strategy = _source_strategy(intake, mode, research_purpose)
+    _assert_mode_source_strategy(mode, source_strategy)
+    configured_sources = intake.get("configured_sources")
+    if configured_sources is not None:
+        configured_sources = _unique_strings(configured_sources)
+    resolved_source_policy = source_policy.resolve_source_policy(
+        source_strategy,
+        configured_sources=configured_sources,
+        provided_imports=_provided_import_sources(input_files),
+        citation_expansion=(workflow == "recall-and-gap-check" or bool(intake.get("citation_expansion"))),
     )
     unresolved = _unique_strings(intake.get("unresolved_questions", []))
     unresolved.extend(item for item in missing_files if item not in unresolved)
@@ -736,7 +1101,11 @@ def normalize_intake(
         if stage in DOWNSTREAM_STAGES
     ]
     pagination = _normalize_pagination(intake.get("pagination", {}), mode)
-    source_roles = _normalize_source_roles(intake.get("source_roles", []), mode)
+    source_roles = _normalize_source_roles(
+        intake.get("source_roles", []),
+        mode,
+        resolved_policy=resolved_source_policy,
+    )
     protocol_fields = {
         **field_values,
         "compiled_queries": compile_queries(concept_groups),
@@ -751,13 +1120,17 @@ def normalize_intake(
         "mode": mode,
         "workflow": workflow,
         "research_question": question,
+        "research_purpose": research_purpose,
         **field_values,
         "year_range": year_range,
         "date_range": date_range,
-        "journal_pool_mode": _clean_text(intake.get("journal_pool_mode")) or "strict-and-supplement",
+        "journal_pool_mode": _journal_pool_mode_for_scope(journal_scope),
+        "journal_scope": journal_scope,
         "concept_groups": concept_groups,
         "compiled_queries": protocol_fields["compiled_queries"],
         "source_roles": source_roles,
+        "source_strategy": source_strategy,
+        "coverage_claim": resolved_source_policy["coverage_claim"],
         "seed_papers": _normalize_seed_papers(intake.get("seed_papers", [])),
         "ranking": _clean_text(intake.get("ranking")) or "composite",
         "pagination": pagination,
@@ -782,7 +1155,7 @@ def normalize_intake(
 def validate_protocol(
     protocol: Mapping[str, Any], *, require_runnable: bool = False
 ) -> tuple[ProtocolIssue, ...]:
-    """Validate Search Protocol 1.1 and runnable legacy 1.0 documents."""
+    """Validate Search Protocol 1.2 and readable/runnable 1.0/1.1 documents."""
 
     issues: list[ProtocolIssue] = []
     if not isinstance(protocol, Mapping):
@@ -793,14 +1166,82 @@ def validate_protocol(
             issues.append(ProtocolIssue(path, "invalid-enum", f"{path} must be one of: {', '.join(allowed)}"))
 
     version = protocol.get("protocol_version")
-    if version not in {PROTOCOL_VERSION, LEGACY_PROTOCOL_VERSION}:
-        issues.append(ProtocolIssue("protocol_version", "unsupported-version", f"protocol_version must be {PROTOCOL_VERSION} or {LEGACY_PROTOCOL_VERSION}"))
-    is_v11 = version == PROTOCOL_VERSION
+    if version not in {PROTOCOL_VERSION, *LEGACY_PROTOCOL_VERSIONS}:
+        issues.append(
+            ProtocolIssue(
+                "protocol_version",
+                "unsupported-version",
+                f"protocol_version must be {PROTOCOL_VERSION}, 1.1, or 1.0",
+            )
+        )
+    is_current = version == PROTOCOL_VERSION
+    has_interaction_contract = version in {PROTOCOL_VERSION, "1.1"}
     enum("status", PROTOCOL_STATUSES)
     enum("mode", MODES)
     enum("workflow", WORKFLOWS)
-    enum("journal_pool_mode", JOURNAL_POOL_MODES)
+    enum(
+        "journal_pool_mode",
+        JOURNAL_POOL_MODES if is_current else ("strict-and-supplement", "strict-only"),
+    )
     enum("ranking", RANKING_MODES)
+
+    if is_current:
+        enum("research_purpose", RESEARCH_PURPOSES)
+        enum("source_strategy", SOURCE_STRATEGIES)
+        mode = protocol.get("mode")
+        strategy = protocol.get("source_strategy")
+        if mode == "quick" and strategy == "systematic":
+            issues.append(
+                ProtocolIssue(
+                    "source_strategy",
+                    "mode-strategy-mismatch",
+                    "quick mode cannot use the systematic source strategy",
+                )
+            )
+        if mode == "systematic" and strategy != "systematic":
+            issues.append(
+                ProtocolIssue(
+                    "source_strategy",
+                    "mode-strategy-mismatch",
+                    "systematic mode requires the systematic source strategy",
+                )
+            )
+        if not isinstance(protocol.get("coverage_claim"), str) or not protocol.get("coverage_claim", "").strip():
+            issues.append(ProtocolIssue("coverage_claim", "required-value", "coverage_claim must be a non-empty string"))
+        scope = protocol.get("journal_scope")
+        required_scope = {
+            "preset", "profile_id", "profile_version", "as_of", "review_due",
+            "profile_hash", "filter_mode", "candidate_label",
+        }
+        if not isinstance(scope, Mapping):
+            issues.append(ProtocolIssue("journal_scope", "invalid-type", "journal_scope must be an object"))
+        else:
+            allowed_scope = required_scope | {"custom_profile_path", "custom_profile_hash"}
+            if not required_scope.issubset(scope) or set(scope) - allowed_scope:
+                issues.append(ProtocolIssue("journal_scope", "invalid-fields", "journal_scope has missing or unexpected fields"))
+            if scope.get("preset") not in journal_profile.PROFILE_PRESETS:
+                issues.append(ProtocolIssue("journal_scope.preset", "invalid-enum", "invalid journal scope preset"))
+            if scope.get("filter_mode") not in journal_profile.FILTER_MODES:
+                issues.append(ProtocolIssue("journal_scope.filter_mode", "invalid-enum", "invalid journal filter mode"))
+            for field in ("profile_id", "profile_version", "as_of", "review_due", "candidate_label"):
+                if not isinstance(scope.get(field), str) or not scope.get(field, "").strip():
+                    issues.append(ProtocolIssue(f"journal_scope.{field}", "required-value", f"{field} is required"))
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", _clean_text(scope.get("profile_hash"))):
+                issues.append(ProtocolIssue("journal_scope.profile_hash", "invalid-hash", "profile_hash must use sha256:<64 hex>"))
+            preset = scope.get("preset")
+            expected_mode = {
+                "core-top": "strict-only",
+                "core-engineering": "strict-and-supplement",
+                "broad-ranked": "broad-ranked",
+                "custom": "custom",
+            }.get(preset)
+            if expected_mode and protocol.get("journal_pool_mode") != expected_mode:
+                issues.append(ProtocolIssue("journal_pool_mode", "scope-mismatch", "journal_pool_mode does not match journal_scope"))
+            if preset == "custom":
+                if not Path(_clean_text(scope.get("custom_profile_path"))).is_absolute():
+                    issues.append(ProtocolIssue("journal_scope.custom_profile_path", "not-absolute", "custom profile path must be absolute"))
+                if scope.get("custom_profile_hash") != scope.get("profile_hash"):
+                    issues.append(ProtocolIssue("journal_scope.custom_profile_hash", "hash-mismatch", "custom profile hash must match profile_hash"))
 
     for field in ("research_question", "protocol_id"):
         if not isinstance(protocol.get(field), str):
@@ -855,12 +1296,21 @@ def validate_protocol(
                 continue
             if role.get("tier") not in SOURCE_TIERS:
                 issues.append(ProtocolIssue(path + ".tier", "invalid-enum", "invalid source tier"))
-            if role.get("role") not in SOURCE_ROLES:
+            allowed_roles = SOURCE_ROLES if is_current else tuple(dict.fromkeys((*LEGACY_SOURCE_ROLES, *SOURCE_ROLES)))
+            if role.get("role") not in allowed_roles:
                 issues.append(ProtocolIssue(path + ".role", "invalid-enum", "invalid source role"))
             if not _clean_text(role.get("source")):
                 issues.append(ProtocolIssue(path + ".source", "required-value", "source is required"))
             if not isinstance(role.get("required"), bool):
                 issues.append(ProtocolIssue(path + ".required", "invalid-type", "required must be boolean"))
+            if is_current:
+                if role.get("availability_hint", "enabled") not in source_policy.AVAILABILITY_HINTS:
+                    issues.append(ProtocolIssue(path + ".availability_hint", "invalid-enum", "invalid source availability hint"))
+                if role.get("activation", "always") not in {"always", "on-discovery-failure", "when-requested", "when-provided"}:
+                    issues.append(ProtocolIssue(path + ".activation", "invalid-enum", "invalid source activation"))
+                contribution = role.get("counts_discovery_contribution", role.get("role") in source_policy.DISCOVERY_CONTRIBUTION_ROLES)
+                if not isinstance(contribution, bool):
+                    issues.append(ProtocolIssue(path + ".counts_discovery_contribution", "invalid-type", "discovery contribution flag must be boolean"))
 
     pagination = protocol.get("pagination")
     if not isinstance(pagination, Mapping):
@@ -895,7 +1345,7 @@ def validate_protocol(
     if not isinstance(protocol.get("stopping"), Mapping):
         issues.append(ProtocolIssue("stopping", "invalid-type", "stopping must be an object"))
 
-    if is_v11:
+    if has_interaction_contract:
         date_range = protocol.get("date_range")
         if not isinstance(date_range, Mapping):
             issues.append(ProtocolIssue("date_range", "invalid-type", "date_range must be an object"))
@@ -986,12 +1436,12 @@ def validate_protocol(
         if not isinstance(confirmation, Mapping):
             issues.append(ProtocolIssue("confirmation", "invalid-type", "confirmation must be null or an object"))
         else:
-            kinds = CONFIRMATION_KINDS if is_v11 else ("implicit-quick", "explicit")
+            kinds = CONFIRMATION_KINDS if has_interaction_contract else ("implicit-quick", "explicit")
             if confirmation.get("kind") not in kinds:
                 issues.append(ProtocolIssue("confirmation.kind", "invalid-enum", "invalid confirmation kind"))
-            if is_v11 and confirmation.get("choice") not in CONFIRMATION_CHOICES:
+            if has_interaction_contract and confirmation.get("choice") not in CONFIRMATION_CHOICES:
                 issues.append(ProtocolIssue("confirmation.choice", "invalid-enum", "invalid confirmation choice"))
-            elif is_v11:
+            elif has_interaction_contract:
                 expected_scope_state = (
                     "defaults-accepted" if confirmation.get("choice") == "defaults" else "resolved"
                 )
@@ -1005,7 +1455,7 @@ def validate_protocol(
             issues.append(ProtocolIssue("status", "not-confirmed", "protocol is not confirmed"))
         if not isinstance(confirmation, Mapping):
             issues.append(ProtocolIssue("confirmation", "missing-confirmation", "confirmed protocol requires a confirmation record"))
-        if is_v11:
+        if has_interaction_contract:
             scope = protocol.get("scope_review", {})
             if scope.get("state") not in {"defaults-accepted", "resolved"}:
                 issues.append(ProtocolIssue("scope_review.state", "scope-not-accepted", "scope draft has not been accepted"))
@@ -1016,7 +1466,7 @@ def validate_protocol(
                 issues.append(ProtocolIssue("unresolved_questions", "unresolved-boundary", "systematic protocol has unresolved questions"))
             if isinstance(confirmation, Mapping) and confirmation.get("kind") != "explicit":
                 issues.append(ProtocolIssue("confirmation.kind", "explicit-required", "systematic protocol requires explicit confirmation"))
-            if is_v11 and isinstance(confirmation, Mapping) and confirmation.get("choice") != "resolved":
+            if has_interaction_contract and isinstance(confirmation, Mapping) and confirmation.get("choice") != "resolved":
                 issues.append(ProtocolIssue("confirmation.choice", "resolved-required", "systematic protocol requires resolved scope answers"))
     return tuple(issues)
 
@@ -1029,7 +1479,7 @@ def revise_protocol(protocol: Mapping[str, Any], answers: Mapping[str, Any]) -> 
     """Apply answers only to questions declared by the current draft."""
 
     if protocol.get("protocol_version") != PROTOCOL_VERSION:
-        raise ProtocolError("only Search Protocol 1.1 drafts can be revised")
+        raise ProtocolError("only Search Protocol 1.2 drafts can be revised")
     if protocol.get("status") != "draft":
         raise ProtocolError("only a draft protocol can be revised")
     if not isinstance(answers, Mapping):
@@ -1069,18 +1519,20 @@ def revise_protocol(protocol: Mapping[str, Any], answers: Mapping[str, Any]) -> 
             item for item in revised["assumptions"]
             if item != "Scope defaults are provisional until the researcher confirms or revises them."
         ]
-    existing_names = {
-        group["name"]
-        for kind in ("required", "optional")
-        for group in revised["concept_groups"][kind]
-    }
-    if _is_low_temperature_heating(revised["research_question"]) and existing_names <= {
-        "battery-system", "temperature-condition", "heating-scope"
-    }:
+    if questions:
+        preserved_groups = {
+            kind: [
+                group
+                for group in revised["concept_groups"][kind]
+                if _clean_text(group.get("name")).casefold() not in AUTO_SCOPE_GROUP_NAMES
+            ]
+            for kind in ("required", "optional", "exclude")
+        }
         revised["concept_groups"] = _synthesized_concept_groups(
-            revised["research_question"],
-            {"required": [], "optional": [], "exclude": []},
-            revised,
+            revised["research_question"], preserved_groups, revised
+        )
+        revised["concept_groups"] = _apply_scope_concepts(
+            revised["concept_groups"], revised["scope_review"], mode=revised["mode"]
         )
     revised["compiled_queries"] = compile_queries(revised["concept_groups"])
     revised["execution_plan"] = _execution_plan(

@@ -1,11 +1,11 @@
 ---
 name: finder
-description: Find, import, screen, deduplicate, rank, and lawfully acquire lithium-battery Research Articles through a reproducible search protocol and versioned paper ledger. Use for quick literature orientation, confirmed systematic OpenAlex/Crossref searches, CSV/RIS/BibTeX or WoS/Scopus screening, seed-paper recall checks, configured journal-pool filtering, and OA acquisition queues. Do not use for full-paper interpretation or manuscript writing.
+description: Turn ambiguous lithium-battery research questions into confirmed, reproducible searches and a versioned paper list using battery-specific scope, journal-range, source-coverage, screening, and seed-recall rules. Use for quick orientation, enhanced or systematic public searches, CSV/RIS/BibTeX or WoS/Scopus screening, seed-paper gap checks, and preparing included papers for separately authorized downstream work. Do not use for full-text acquisition, full-paper interpretation, or manuscript writing.
 ---
 
 # Finder Router
 
-Do not improvise the search procedure from model memory. Route the request, load the declared fragments, create a machine-readable protocol, and then invoke the deterministic scripts.
+Use Finder as the lithium-battery research workflow layer built on general scholarly infrastructure. Convert the researcher's language into a confirmed search scope, source strategy, journal-range policy, and reproducible paper list. Do not improvise the procedure from model memory.
 
 ## Route Every Request
 
@@ -18,13 +18,13 @@ Do not improvise the search procedure from model memory. Route the request, load
 Workflow values:
 
 - `quick-search`: map a topic quickly; inferred assumptions are allowed but must be saved.
-- `systematic-search`: run a reproducible search only after explicit protocol confirmation.
+- `systematic-search`: run a reproducible search only after the researcher confirms the complete search scope.
 - `import-and-screen`: screen CSV, TSV, RIS, BibTeX, WoS, or Scopus exports.
 - `recall-and-gap-check`: test seed recall and expand queries or citations to explain gaps.
 
-Combined requests may declare more than one desired workflow, but Finder authorizes only Finder. Resume an interrupted run from its existing output directory and protocol; never silently construct a new protocol for the same run.
+Combined requests may declare more than one Finder workflow, but Finder authorizes only Finder. Resume an interrupted run from its existing output directory and confirmed search scope; never silently replace that scope for the same run.
 
-## Use The Protocol Lifecycle
+## Use The Search Plan Lifecycle
 
 Resolve commands from this Skill directory:
 
@@ -39,17 +39,18 @@ python3 scripts/finder.py validate --output-dir <output-dir> [--completion]
 python3 scripts/finder.py handoff --output-dir <output-dir> --stages reader,citation,downloader
 ```
 
-`plan` must stop at a draft and make no network request. Present the scope draft, expected effort, and up to five questions before asking the researcher to accept quick defaults or revise the boundary. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires resolved scope and explicit confirmation. Never edit compiled queries or hashes by hand.
+`plan` must stop at a draft and make no network request. Present the inferred research purpose, scientific boundary, exact dates, journal-range preset, source roles and coverage limit, expected effort, and up to five material questions. Do not expose implementation files or internal identities. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires a resolved scope and explicit confirmation.
 
-After Finder completes, offer three natural next actions: fill recall gaps, acquire selected full texts, or begin full-paper reading. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a research summary.
+After Finder completes, report the number of included papers and papers to confirm, leading exclusion reasons, source failures or omissions, coverage level, journal-range preset, and stopping reason. Offer five independent next actions: expand sources or add seeds, narrow the evidence set, acquire full text, begin structured reading, or add citations to an existing manuscript. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a summary.
 
-Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4. Prefer the protocol lifecycle for every new task. Search Protocol 1.0 may resume a run that already started; create a 1.1 draft for new work.
+Internally, these commands persist the confirmed scope in `search-protocol.json` using Search Protocol 1.2; existing 1.0 and 1.1 runs remain resumable. Treat that filename, schema, IDs, and hashes as implementation details. Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4; use the search-plan lifecycle for new work.
 
 ## Keep The Boundary
 
 - Preserve `schema_version=2.0` and the decisions `include / exclude / human-review`.
-- Treat configured CAS zone labels as candidates, not official institutional verification.
+- Call the researcher-facing artifact a paper list (论文清单). Reserve `ledger` for internal filenames, schemas, or explicit compatibility notes.
+- Treat configured CAS zone labels as static candidates, not official current ranking or institutional verification.
 - Use public metadata and user-supplied exports. Do not query CNKI or scrape access-controlled pages.
-- Download only lawful OA files. Send institution-only or anti-automation access to the Downloader Skill or a human task.
+- Do not run full-text acquisition inside Finder. Hand approved included papers to Downloader separately.
 - Do not store credentials, cookies, institutional sessions, or reviewer identity.
 - Keep detailed methods, evidence, contributions, and limitations for Reader.

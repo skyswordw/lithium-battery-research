@@ -45,3 +45,5 @@ Do not commit `__pycache__`, local outputs, downloaded papers, credentials, or t
 ## Changes
 
 Keep edits scoped and add focused tests for behavioral changes. Preserve Apache-2.0 attribution for the adapted Citation Skill in `THIRD_PARTY_NOTICES.md` and `licenses/Apache-2.0.txt`.
+
+Use patch releases by default for Skills and the plugin. Unless the user explicitly approves a larger version change, increment only the third component, for example `0.4.1` to `0.4.2`. Explain compatibility or release-semantics reasons and obtain approval before using a minor or major bump.

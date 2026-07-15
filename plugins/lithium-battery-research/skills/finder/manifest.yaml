@@ -1,8 +1,8 @@
 name: finder
-version: 0.4.1
+version: 0.4.2
 description: >
-  Declarative workflow router for protocol-first lithium-battery literature
-  discovery, import screening, and recall checks.
+  Thin router for confirmed lithium-battery research scope, journal-range and
+  source-coverage search plans, literature screening, and recall checks.
 
 always_load:
   - references/core/protocol-and-gates.md
@@ -24,13 +24,15 @@ axes:
 
 references:
   on_demand:
-    - condition: topic routes, journal pool behavior, source tiers, or evidence limits
+    - condition: research purpose, topic routes, journal-range preset, source strategy, coverage claim, or evidence limits
       path: references/scope-and-routing.md
-    - condition: paper ledger, run artifacts, or downstream compatibility
+    - condition: paper list, screening record, completion summary, researcher-facing terminology, run artifacts, or downstream compatibility
       path: references/output-contract.md
-    - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.1
+    - condition: validate, inspect, compare, or maintain a journal profile
+      path: scripts/journal_profile.py
+    - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.2
       path: scripts/protocol.py
-    - condition: machine-readable Search Protocol 1.1 field contract
+    - condition: machine-readable Search Protocol 1.2 field contract or 1.0/1.1 compatibility
       path: ../../shared/search-protocol.schema.json
     - condition: create or validate a downstream workflow handoff
       path: ../../shared/workflow_consent.py
