@@ -1,0 +1,546 @@
+{
+  "fixture_version": "radar-v0.4.4-synthetic-1",
+  "pack_version": "0.4.4",
+  "source_kind": "synthetic-source-snapshots",
+  "license_note": "All records, labels, and source events in this file are original synthetic evaluation material.",
+  "snapshots": [
+    {
+      "snapshot_id": "T0",
+      "as_of": "2026-06-01",
+      "scope": {
+        "profile": "pack-experiment-core",
+        "topic": "cold-operation battery heating",
+        "system_levels": ["pack"],
+        "article_types": ["research-article"]
+      },
+      "sources": [
+        {
+          "source_id": "synthetic-source-a",
+          "status": "ok",
+          "records": [
+            {
+              "record_id": "radar-r01-a",
+              "title": "Pulse-assisted warming of a lithium-ion battery pack",
+              "doi": "10.0000/synthetic.radar.pack.001",
+              "first_author": "Synthetic Author A",
+              "journal": "Synthetic Energy Methods",
+              "year": 2026,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 6,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r02-a",
+              "title": "A broad perspective on energy storage in cold environments",
+              "doi": "10.0000/synthetic.radar.noise.001",
+              "first_author": "Synthetic Author B",
+              "journal": "Synthetic Review Forum",
+              "year": 2025,
+              "document_type": "review",
+              "system_level": "mixed",
+              "study_design": "review",
+              "topic_tags": ["battery", "cold-operation", "energy-storage"],
+              "citation_count": 2400,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r03-a",
+              "title": "Thermal pulse conditioning of lithium cells",
+              "doi": "",
+              "first_author": "Synthetic Author C",
+              "journal": "Synthetic Cell Studies",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "cell",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "thermal-conditioning"],
+              "citation_count": 4,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r04-a",
+              "title": "Pack heating under cold operation",
+              "doi": "10.0000/synthetic.radar.retraction.001",
+              "first_author": "Synthetic Author D",
+              "journal": "Synthetic Thermal Systems",
+              "year": 2023,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 31,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r05-a",
+              "title": "Adaptive thermal control for a cold battery pack",
+              "doi": "10.0000/synthetic.radar.warning.001",
+              "first_author": "Synthetic Author E",
+              "journal": "Synthetic Control Reports",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "control"],
+              "citation_count": 13,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            }
+          ]
+        },
+        {
+          "source_id": "synthetic-source-b",
+          "status": "ok",
+          "records": [
+            {
+              "record_id": "radar-r03-b",
+              "title": "Thermal pulse conditioning of lithium cells",
+              "doi": "",
+              "first_author": "Synthetic Author C",
+              "journal": "Synthetic Cell Studies",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "cell",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "thermal-conditioning"],
+              "citation_count": 4,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "snapshot_id": "T1",
+      "as_of": "2026-06-15",
+      "scope": {
+        "profile": "pack-experiment-core",
+        "topic": "cold-operation battery heating",
+        "system_levels": ["pack"],
+        "article_types": ["research-article"]
+      },
+      "sources": [
+        {
+          "source_id": "synthetic-source-a",
+          "status": "ok",
+          "records": [
+            {
+              "record_id": "radar-r01-a",
+              "title": "Controlled pack warming during cold start",
+              "doi": "10.0000/synthetic.radar.pack.001",
+              "first_author": "Synthetic Author A",
+              "journal": "Synthetic Energy Methods",
+              "year": 2026,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 8,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 2
+            },
+            {
+              "record_id": "radar-r02-a",
+              "title": "A broad perspective on energy storage in cold environments",
+              "doi": "10.0000/synthetic.radar.noise.001",
+              "first_author": "Synthetic Author B",
+              "journal": "Synthetic Review Forum",
+              "year": 2025,
+              "document_type": "review",
+              "system_level": "mixed",
+              "study_design": "review",
+              "topic_tags": ["battery", "cold-operation", "energy-storage"],
+              "citation_count": 2400,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r03-a",
+              "title": "Thermal pulse conditioning of lithium cells",
+              "doi": "",
+              "first_author": "Synthetic Author C",
+              "journal": "Synthetic Cell Studies",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "cell",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "thermal-conditioning"],
+              "citation_count": 4,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r04-a",
+              "title": "Pack heating under cold operation",
+              "doi": "10.0000/synthetic.radar.retraction.001",
+              "first_author": "Synthetic Author D",
+              "journal": "Synthetic Thermal Systems",
+              "year": 2023,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 31,
+              "retracted": true,
+              "warning_status": "clear",
+              "metadata_version": 2
+            },
+            {
+              "record_id": "radar-r05-a",
+              "title": "Adaptive thermal control for a cold battery pack",
+              "doi": "10.0000/synthetic.radar.warning.001",
+              "first_author": "Synthetic Author E",
+              "journal": "Synthetic Control Reports",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "control"],
+              "citation_count": 13,
+              "retracted": false,
+              "warning_status": "review-needed",
+              "metadata_version": 2
+            },
+            {
+              "record_id": "radar-r06-a",
+              "title": "Reciprocal current heating in a battery pack",
+              "doi": "10.0000/synthetic.radar.pack.002",
+              "first_author": "Synthetic Author F",
+              "journal": "Synthetic Energy Methods",
+              "year": 2026,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 3,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            }
+          ]
+        },
+        {
+          "source_id": "synthetic-source-b",
+          "status": "partial",
+          "coverage": "partial",
+          "issue": "pagination-timeout",
+          "records": [
+            {
+              "record_id": "radar-r03-b",
+              "title": "Thermal pulse conditioning of lithium cells",
+              "doi": "",
+              "first_author": "Synthetic Author C",
+              "journal": "Synthetic Cell Studies",
+              "year": 2024,
+              "document_type": "research-article",
+              "system_level": "cell",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "thermal-conditioning"],
+              "citation_count": 4,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            },
+            {
+              "record_id": "radar-r06-b",
+              "title": "Reciprocal current heating in a battery pack",
+              "doi": "10.0000/synthetic.radar.pack.002",
+              "first_author": "Synthetic Author F",
+              "journal": "Synthetic Energy Methods",
+              "year": 2026,
+              "document_type": "research-article",
+              "system_level": "pack",
+              "study_design": "experiment",
+              "topic_tags": ["battery", "cold-operation", "heating"],
+              "citation_count": 3,
+              "retracted": false,
+              "warning_status": "clear",
+              "metadata_version": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "snapshot_id": "T2",
+      "as_of": "2026-07-01",
+      "variants": [
+        {
+          "variant_id": "true-zero-new",
+          "scope": {
+            "profile": "pack-experiment-core",
+            "topic": "cold-operation battery heating",
+            "system_levels": ["pack"],
+            "article_types": ["research-article"]
+          },
+          "sources": [
+            {
+              "source_id": "synthetic-source-a",
+              "status": "ok",
+              "records": [
+                {
+                  "record_id": "radar-r01-a",
+                  "title": "Controlled pack warming during cold start",
+                  "doi": "10.0000/synthetic.radar.pack.001",
+                  "first_author": "Synthetic Author A",
+                  "journal": "Synthetic Energy Methods",
+                  "year": 2026,
+                  "document_type": "research-article",
+                  "system_level": "pack",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "cold-operation", "heating"],
+                  "citation_count": 8,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 2
+                },
+                {
+                  "record_id": "radar-r02-a",
+                  "title": "A broad perspective on energy storage in cold environments",
+                  "doi": "10.0000/synthetic.radar.noise.001",
+                  "first_author": "Synthetic Author B",
+                  "journal": "Synthetic Review Forum",
+                  "year": 2025,
+                  "document_type": "review",
+                  "system_level": "mixed",
+                  "study_design": "review",
+                  "topic_tags": ["battery", "cold-operation", "energy-storage"],
+                  "citation_count": 2400,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 1
+                },
+                {
+                  "record_id": "radar-r03-a",
+                  "title": "Thermal pulse conditioning of lithium cells",
+                  "doi": "",
+                  "first_author": "Synthetic Author C",
+                  "journal": "Synthetic Cell Studies",
+                  "year": 2024,
+                  "document_type": "research-article",
+                  "system_level": "cell",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "thermal-conditioning"],
+                  "citation_count": 4,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 1
+                },
+                {
+                  "record_id": "radar-r04-a",
+                  "title": "Pack heating under cold operation",
+                  "doi": "10.0000/synthetic.radar.retraction.001",
+                  "first_author": "Synthetic Author D",
+                  "journal": "Synthetic Thermal Systems",
+                  "year": 2023,
+                  "document_type": "research-article",
+                  "system_level": "pack",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "cold-operation", "heating"],
+                  "citation_count": 31,
+                  "retracted": true,
+                  "warning_status": "clear",
+                  "metadata_version": 2
+                },
+                {
+                  "record_id": "radar-r05-a",
+                  "title": "Adaptive thermal control for a cold battery pack",
+                  "doi": "10.0000/synthetic.radar.warning.001",
+                  "first_author": "Synthetic Author E",
+                  "journal": "Synthetic Control Reports",
+                  "year": 2024,
+                  "document_type": "research-article",
+                  "system_level": "pack",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "cold-operation", "control"],
+                  "citation_count": 13,
+                  "retracted": false,
+                  "warning_status": "review-needed",
+                  "metadata_version": 2
+                },
+                {
+                  "record_id": "radar-r06-a",
+                  "title": "Reciprocal current heating in a battery pack",
+                  "doi": "10.0000/synthetic.radar.pack.002",
+                  "first_author": "Synthetic Author F",
+                  "journal": "Synthetic Energy Methods",
+                  "year": 2026,
+                  "document_type": "research-article",
+                  "system_level": "pack",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "cold-operation", "heating"],
+                  "citation_count": 3,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 1
+                }
+              ]
+            },
+            {
+              "source_id": "synthetic-source-b",
+              "status": "ok",
+              "records": [
+                {
+                  "record_id": "radar-r03-b",
+                  "title": "Thermal pulse conditioning of lithium cells",
+                  "doi": "",
+                  "first_author": "Synthetic Author C",
+                  "journal": "Synthetic Cell Studies",
+                  "year": 2024,
+                  "document_type": "research-article",
+                  "system_level": "cell",
+                  "study_design": "experiment",
+                  "topic_tags": ["battery", "thermal-conditioning"],
+                  "citation_count": 4,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 1
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "variant_id": "source-failure-unknown",
+          "scope": {
+            "profile": "pack-experiment-core",
+            "topic": "cold-operation battery heating",
+            "system_levels": ["pack"],
+            "article_types": ["research-article"]
+          },
+          "sources": [
+            {
+              "source_id": "synthetic-source-a",
+              "status": "failed",
+              "coverage": "unknown",
+              "issue": "service-unavailable",
+              "records": []
+            },
+            {
+              "source_id": "synthetic-source-b",
+              "status": "failed",
+              "coverage": "unknown",
+              "issue": "service-unavailable",
+              "records": []
+            }
+          ]
+        },
+        {
+          "variant_id": "scope-profile-change",
+          "scope": {
+            "profile": "module-model-experiment",
+            "topic": "module thermal model and experiment",
+            "system_levels": ["module"],
+            "article_types": ["research-article"]
+          },
+          "sources": [
+            {
+              "source_id": "synthetic-source-a",
+              "status": "ok",
+              "records": [
+                {
+                  "record_id": "radar-r07-a",
+                  "title": "Coupled thermal model and module bench test",
+                  "doi": "10.0000/synthetic.radar.module.001",
+                  "first_author": "Synthetic Author G",
+                  "journal": "Synthetic Module Studies",
+                  "year": 2026,
+                  "document_type": "research-article",
+                  "system_level": "module",
+                  "study_design": "model-and-experiment",
+                  "topic_tags": ["battery", "module", "thermal-model"],
+                  "citation_count": 2,
+                  "retracted": false,
+                  "warning_status": "clear",
+                  "metadata_version": 1
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "relevant-new-pack-experiment",
+      "snapshot_id": "T1",
+      "record_ids": ["radar-r06-a", "radar-r06-b"],
+      "coverage_tags": ["new", "pack", "experiment"]
+    },
+    {
+      "id": "high-profile-topic-noise",
+      "snapshot_id": "T0",
+      "record_ids": ["radar-r02-a"],
+      "coverage_tags": ["high-citation", "adjacent-topic", "review"]
+    },
+    {
+      "id": "no-doi-duplicate",
+      "snapshot_id": "T0",
+      "record_ids": ["radar-r03-a", "radar-r03-b"],
+      "coverage_tags": ["missing-doi", "duplicate-candidate"]
+    },
+    {
+      "id": "metadata-update",
+      "snapshot_id": "T0-to-T1",
+      "record_ids": ["radar-r01-a"],
+      "coverage_tags": ["same-doi", "metadata-version-change"]
+    },
+    {
+      "id": "retraction-change",
+      "snapshot_id": "T0-to-T1",
+      "record_ids": ["radar-r04-a"],
+      "coverage_tags": ["status-change", "retraction"]
+    },
+    {
+      "id": "warning-change",
+      "snapshot_id": "T0-to-T1",
+      "record_ids": ["radar-r05-a"],
+      "coverage_tags": ["status-change", "warning"]
+    },
+    {
+      "id": "partial-source",
+      "snapshot_id": "T1",
+      "record_ids": ["radar-r03-b", "radar-r06-b"],
+      "coverage_tags": ["partial", "pagination-timeout"]
+    },
+    {
+      "id": "true-zero-new",
+      "snapshot_id": "T2",
+      "variant_id": "true-zero-new",
+      "record_ids": [],
+      "coverage_tags": ["all-sources-ok", "no-new-records"]
+    },
+    {
+      "id": "source-failure-unknown",
+      "snapshot_id": "T2",
+      "variant_id": "source-failure-unknown",
+      "record_ids": [],
+      "coverage_tags": ["all-sources-failed", "unknown-coverage"]
+    },
+    {
+      "id": "scope-profile-change",
+      "snapshot_id": "T2",
+      "variant_id": "scope-profile-change",
+      "record_ids": ["radar-r07-a"],
+      "coverage_tags": ["changed-profile", "changed-system-level"]
+    }
+  ]
+}

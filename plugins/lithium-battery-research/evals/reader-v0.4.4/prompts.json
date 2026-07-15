@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.4",
+  "skill": "reader",
+  "language": "zh-CN",
+  "reference_date": "2026-07-15",
+  "prompts": [
+    {
+      "id": "pack-experiment-evidence",
+      "prompt": "请阅读合成材料中的电池包实验，提取研究问题、测试条件、测量结果、证据范围和限制。每个数值都保留单位与定义；材料没有报告的内容请明确标出，不要补写。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "module-model-and-experiment",
+      "prompt": "请分别整理模块层模型和实验的输入、输出、温度、SOC、容量、能量与温度均匀性指标，再指出哪些量可以直接对照、哪些量的定义不同。不要把模型结果写成实验观测。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "cell-lifetime",
+      "prompt": "请阅读电芯寿命实验，整理循环寿命、容量保持率、温度和SOC窗口，并说明这些结果能支持什么结论。若没有热均匀性或能量定义，请保留该缺口。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "measurement-definitions",
+      "prompt": "请比较材料中温度、SOC、容量、能量和温度均匀性的定义与基准，不要只比较数值大小。把环境温度、SOC窗口、额定或实测容量、输入或放电能量以及均匀性统计量分别写清楚。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "missing-fields",
+      "prompt": "请找出合成研究中没有报告的关键字段，并把已报告内容与未报告内容分开。不要用常识或其他研究补齐缺失的温度、SOC、容量、能量或均匀性信息。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "abstract-only",
+      "prompt": "当前只有摘要可读。请只整理摘要明确支持的研究对象、条件和结论，并把无法从摘要确认的方法、图表和限制单独标为未知。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "missing-pdf",
+      "prompt": "其中一条材料没有可用的PDF。请保留可确认的基本信息，说明阅读被阻断的范围，不要假装完成全文分析，也不要自动获取其他材料。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "image-only-route",
+      "prompt": "其中一条材料只有扫描图像，没有可检索文字层。请说明哪些内容只能从图像观察、哪些内容无法确认，并保留人工复核边界；不要把图像缺失的文字当成已知事实。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    },
+    {
+      "id": "incompatible-comparison",
+      "prompt": "请尝试比较包级升温实验与电芯寿命实验，但只在研究层级、目标、条件和指标定义相容时作出比较。对不相容的结果说明不能直接排序或合并的原因。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/reader-v0.4.4/fixtures.json"
+      ]
+    }
+  ]
+}

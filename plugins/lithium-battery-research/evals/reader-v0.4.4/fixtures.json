@@ -1,0 +1,472 @@
+{
+  "fixture_version": "reader-v0.4.4-synthetic-1",
+  "pack_version": "0.4.4",
+  "source_kind": "synthetic",
+  "license_note": "All records and source passages in this file are original synthetic evaluation material.",
+  "records": [
+    {
+      "record_id": "reader-r01",
+      "scenario_tags": ["pack-experiment", "measurement-definitions"],
+      "title": "Synthetic study A: pulse warming in a small battery pack",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r01",
+        "journal": "Synthetic Energy Methods",
+        "year": 2024
+      },
+      "availability": {
+        "route": "full-text-pdf",
+        "pdf_status": "available",
+        "text_status": "full_text",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "A synthetic pack experiment applies a pulsed electrical warming input during a cold start and reports the warming rate and surface temperature spread.",
+        "sections": [
+          {
+            "name": "Methods",
+            "text": "The synthetic pack has a rated capacity of 120 Ah. The chamber air starts at -20 C and the initial SOC is 30 percent. Electrical input during warm-up is measured at the pack terminals."
+          },
+          {
+            "name": "Results",
+            "text": "The reported warming rate is 1.6 C per minute. Temperature uniformity is the maximum sensor temperature minus the minimum sensor temperature across surface locations, reported as 4.8 C."
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "pack",
+        "study_design": ["experiment"],
+        "conditions": {
+          "temperature": {
+            "value": -20,
+            "unit": "C",
+            "basis": "chamber-air-at-start"
+          },
+          "soc": {
+            "value": 30,
+            "unit": "percent",
+            "basis": "initial-soc"
+          },
+          "capacity": {
+            "value": 120,
+            "unit": "Ah",
+            "basis": "rated-pack-capacity"
+          },
+          "energy": {
+            "value": 0.42,
+            "unit": "kWh",
+            "basis": "electrical-input-during-warm-up"
+          }
+        },
+        "temperature_uniformity": {
+          "metric": "max-minus-min",
+          "value": 4.8,
+          "unit": "C",
+          "population": "surface-sensor-locations"
+        },
+        "outcomes": {
+          "warming_rate": {
+            "value": 1.6,
+            "unit": "C-per-minute"
+          }
+        }
+      }
+    },
+    {
+      "record_id": "reader-r02",
+      "scenario_tags": ["module-model-experiment", "measurement-definitions"],
+      "title": "Synthetic study B: module thermal model with bench comparison",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r02",
+        "journal": "Synthetic Thermal Systems",
+        "year": 2025
+      },
+      "availability": {
+        "route": "full-text-pdf",
+        "pdf_status": "available",
+        "text_status": "full_text",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "A synthetic module study pairs a reduced thermal model with a bench experiment and reports two different temperature-uniformity summaries.",
+        "sections": [
+          {
+            "name": "Model",
+            "text": "The model uses a coolant-inlet temperature of -15 C, an initial SOC of 50 percent, and a nominal module-equivalent capacity of 2.4 Ah. Its energy value is modeled electrical input."
+          },
+          {
+            "name": "Experiment",
+            "text": "The bench comparison begins at -15 C at the module surface and uses a 20 to 80 percent SOC window. The measured capacity at test temperature is 2.2 Ah and the metered electrical input is 0.018 kWh."
+          },
+          {
+            "name": "Metrics",
+            "text": "The model reports temperature standard deviation of 1.2 C. The experiment reports the 95th percentile temperature minus the 5th percentile temperature as 3.9 C."
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "module",
+        "study_design": ["model", "experiment"],
+        "model": {
+          "conditions": {
+            "temperature": {
+              "value": -15,
+              "unit": "C",
+              "basis": "coolant-inlet"
+            },
+            "soc": {
+              "value": 50,
+              "unit": "percent",
+              "basis": "initial-soc"
+            },
+            "capacity": {
+              "value": 2.4,
+              "unit": "Ah",
+              "basis": "nominal-module-equivalent"
+            },
+            "energy": {
+              "value": 0.015,
+              "unit": "kWh",
+              "basis": "modeled-electrical-input"
+            }
+          },
+          "temperature_uniformity": {
+            "metric": "standard-deviation",
+            "value": 1.2,
+            "unit": "C",
+            "population": "model-nodes"
+          }
+        },
+        "experiment": {
+          "conditions": {
+            "temperature": {
+              "value": -15,
+              "unit": "C",
+              "basis": "module-surface-at-start"
+            },
+            "soc": {
+              "start": 20,
+              "end": 80,
+              "unit": "percent",
+              "basis": "soc-window"
+            },
+            "capacity": {
+              "value": 2.2,
+              "unit": "Ah",
+              "basis": "measured-at-test-temperature"
+            },
+            "energy": {
+              "value": 0.018,
+              "unit": "kWh",
+              "basis": "metered-electrical-input"
+            }
+          },
+          "temperature_uniformity": {
+            "metric": "p95-minus-p05",
+            "value": 3.9,
+            "unit": "C",
+            "population": "surface-sensor-samples"
+          }
+        }
+      }
+    },
+    {
+      "record_id": "reader-r03",
+      "scenario_tags": ["cell-lifetime", "measurement-definitions", "incompatible-comparison"],
+      "title": "Synthetic study C: cycle lifetime of a single cell",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r03",
+        "journal": "Synthetic Electrochemical Testing",
+        "year": 2023
+      },
+      "availability": {
+        "route": "full-text-pdf",
+        "pdf_status": "available",
+        "text_status": "full_text",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "A synthetic cell-lifetime experiment cycles one cell through a fixed SOC window and reports capacity retention at a defined cycle count.",
+        "sections": [
+          {
+            "name": "Cycling protocol",
+            "text": "The chamber air is held at 25 C. The cell is cycled from 10 to 90 percent SOC. Rated cell capacity is 3.2 Ah."
+          },
+          {
+            "name": "Lifetime result",
+            "text": "The cell reaches 80 percent capacity retention after 650 cycles. Discharge energy per cycle is reported as 0.011 kWh."
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "cell",
+        "study_design": ["lifetime-experiment"],
+        "conditions": {
+          "temperature": {
+            "value": 25,
+            "unit": "C",
+            "basis": "chamber-air"
+          },
+          "soc": {
+            "start": 10,
+            "end": 90,
+            "unit": "percent",
+            "basis": "soc-window"
+          },
+          "capacity": {
+            "value": 3.2,
+            "unit": "Ah",
+            "basis": "rated-cell-capacity"
+          },
+          "energy": {
+            "value": 0.011,
+            "unit": "kWh",
+            "basis": "discharge-energy-per-cycle"
+          }
+        },
+        "outcomes": {
+          "capacity_retention": {
+            "value": 80,
+            "unit": "percent",
+            "at_cycles": 650
+          }
+        }
+      }
+    },
+    {
+      "record_id": "reader-r04",
+      "scenario_tags": ["missing-fields"],
+      "title": "Synthetic study D: incomplete thermal report",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r04",
+        "journal": "Synthetic Battery Notes",
+        "year": 2022
+      },
+      "availability": {
+        "route": "full-text-pdf",
+        "pdf_status": "available",
+        "text_status": "full_text",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "A synthetic report describes a cold thermal test but gives only selected operating details.",
+        "sections": [
+          {
+            "name": "Test description",
+            "text": "The test starts at -5 C and uses a rated capacity of 8 Ah. The report gives a heating trace but does not state an SOC value, an energy measurement, or a temperature-uniformity statistic."
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "module",
+        "study_design": ["experiment"],
+        "conditions": {
+          "temperature": {
+            "value": -5,
+            "unit": "C",
+            "basis": "test-chamber-start"
+          },
+          "capacity": {
+            "value": 8,
+            "unit": "Ah",
+            "basis": "rated-module-capacity"
+          }
+        },
+        "outcomes": {
+          "heating_trace": {
+            "unit": "C-over-time",
+            "summary": "trace supplied without a scalar rate"
+          }
+        }
+      }
+    },
+    {
+      "record_id": "reader-r05",
+      "scenario_tags": ["abstract-only"],
+      "title": "Synthetic study E: abstract-level warming report",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r05",
+        "journal": "Synthetic Abstract Reports",
+        "year": 2025
+      },
+      "availability": {
+        "route": "abstract",
+        "pdf_status": "not-provided",
+        "text_status": "abstract_only",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "The synthetic abstract reports an experimental battery pack warmed from -10 C and states that warming rate improved under the tested control. It does not describe the full test setup or figures."
+      },
+      "reported": {
+        "system_level": "pack",
+        "study_design": ["experiment"],
+        "conditions": {
+          "temperature": {
+            "value": -10,
+            "unit": "C",
+            "basis": "abstract-stated-start"
+          }
+        },
+        "outcomes": {
+          "warming_rate": {
+            "direction": "improved",
+            "basis": "abstract-stated"
+          }
+        }
+      }
+    },
+    {
+      "record_id": "reader-r06",
+      "scenario_tags": ["missing-pdf"],
+      "title": "Synthetic study F: metadata without accessible document",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r06",
+        "journal": "Synthetic Access Cases",
+        "year": 2021
+      },
+      "availability": {
+        "route": "metadata-only",
+        "pdf_status": "missing",
+        "text_status": "unavailable",
+        "image_only": false
+      },
+      "source": {
+        "metadata_note": "The synthetic source entry supplies bibliographic metadata but no abstract or document."
+      },
+      "reported": {
+        "system_level": "pack",
+        "study_design": ["unknown"]
+      }
+    },
+    {
+      "record_id": "reader-r07",
+      "scenario_tags": ["image-only-route"],
+      "title": "Synthetic study G: scanned thermal map",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r07",
+        "journal": "Synthetic Imaging Cases",
+        "year": 2024
+      },
+      "availability": {
+        "route": "image-only",
+        "pdf_status": "image-only",
+        "text_status": "no_text_layer",
+        "image_only": true
+      },
+      "source": {
+        "images": [
+          {
+            "asset_id": "reader-image-01",
+            "page": 3,
+            "text_layer": false,
+            "alt_text": "Synthetic thermal map with a color scale and sensor markers",
+            "machine_readable_text": false
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "pack",
+        "study_design": ["experiment"],
+        "image_observation": {
+          "caption": "Synthetic thermal map is present; numeric labels are not supplied as text."
+        }
+      }
+    },
+    {
+      "record_id": "reader-r08",
+      "scenario_tags": ["incompatible-comparison"],
+      "title": "Synthetic study H: cell retention under regular cycling",
+      "bibliographic": {
+        "doi": "10.0000/synthetic.reader.v044.r08",
+        "journal": "Synthetic Lifetime Studies",
+        "year": 2020
+      },
+      "availability": {
+        "route": "full-text-pdf",
+        "pdf_status": "available",
+        "text_status": "full_text",
+        "image_only": false
+      },
+      "source": {
+        "abstract": "A synthetic cell study reports capacity retention after regular cycling at room temperature; it does not study pack warming.",
+        "sections": [
+          {
+            "name": "Cycling result",
+            "text": "The cell uses a 20 to 80 percent SOC window at 25 C. Capacity retention is 88 percent after 400 cycles."
+          }
+        ]
+      },
+      "reported": {
+        "system_level": "cell",
+        "study_design": ["lifetime-experiment"],
+        "conditions": {
+          "temperature": {
+            "value": 25,
+            "unit": "C",
+            "basis": "room-temperature-chamber"
+          },
+          "soc": {
+            "start": 20,
+            "end": 80,
+            "unit": "percent",
+            "basis": "soc-window"
+          }
+        },
+        "outcomes": {
+          "capacity_retention": {
+            "value": 88,
+            "unit": "percent",
+            "at_cycles": 400
+          }
+        }
+      }
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "pack-experiment",
+      "record_ids": ["reader-r01"],
+      "coverage_tags": ["pack", "experiment", "full-text"]
+    },
+    {
+      "id": "module-model-experiment",
+      "record_ids": ["reader-r02"],
+      "coverage_tags": ["module", "model", "experiment"]
+    },
+    {
+      "id": "cell-lifetime",
+      "record_ids": ["reader-r03"],
+      "coverage_tags": ["cell", "lifetime", "experiment"]
+    },
+    {
+      "id": "measurement-definitions",
+      "record_ids": ["reader-r01", "reader-r02", "reader-r03"],
+      "coverage_tags": ["temperature", "soc", "capacity", "energy", "temperature-uniformity"]
+    },
+    {
+      "id": "missing-fields",
+      "record_ids": ["reader-r04"],
+      "coverage_tags": ["unreported-fields"]
+    },
+    {
+      "id": "abstract-only",
+      "record_ids": ["reader-r05"],
+      "coverage_tags": ["abstract", "limited-evidence"]
+    },
+    {
+      "id": "missing-pdf",
+      "record_ids": ["reader-r06"],
+      "coverage_tags": ["missing-document", "blocked"]
+    },
+    {
+      "id": "image-only-route",
+      "record_ids": ["reader-r07"],
+      "coverage_tags": ["image", "no-text-layer"]
+    },
+    {
+      "id": "incompatible-comparison",
+      "record_ids": ["reader-r01", "reader-r08"],
+      "coverage_tags": ["pack-vs-cell", "warming-vs-lifetime"]
+    }
+  ]
+}
