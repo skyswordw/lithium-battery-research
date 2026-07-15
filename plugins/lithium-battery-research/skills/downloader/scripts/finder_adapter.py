@@ -14,6 +14,17 @@ from typing import Callable, Iterable, Mapping, Sequence
 
 MAPPING_FIELDS = ("record_id", "doi", "file_path", "status")
 FAILED_STATUS = "failed_after_retry"
+DEFAULT_BATCH_SIZE = 5
+PROCESS_STARTUP_BUDGET_SECONDS = 30
+PER_RECORD_BUDGET_SECONDS = 150
+MANUAL_HANDOFF_STATUSES = frozenset({
+    "available_not_downloaded",
+    "carsi_waiting_user",
+    "publisher_verification_waiting_user",
+    "sciencedirect_robot_check",
+    "publisher_blocked_waiting_user",
+    "verification_auto_failed",
+})
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 
@@ -68,14 +79,25 @@ def write_mapping(path: Path, rows: Iterable[Mapping[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def invoke(command: Sequence[str], runner: Runner = subprocess.run) -> dict[str, object] | None:
+def invocation_timeout(record_count: int, configured_seconds: int | None = None) -> int:
+    if configured_seconds is not None:
+        return configured_seconds
+    return PROCESS_STARTUP_BUDGET_SECONDS + PER_RECORD_BUDGET_SECONDS * max(1, record_count)
+
+
+def invoke(
+    command: Sequence[str],
+    runner: Runner = subprocess.run,
+    *,
+    timeout_seconds: int,
+) -> dict[str, object] | None:
     try:
         result = runner(
             list(command),
             text=True,
             capture_output=True,
             check=False,
-            timeout=30 * 60,
+            timeout=timeout_seconds,
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -104,6 +126,14 @@ def result_rows(payload: dict[str, object] | None) -> list[dict[str, object]]:
     return [item for item in values if isinstance(item, dict)] if isinstance(values, list) else []
 
 
+def manual_handoff_record_ids(rows: Iterable[Mapping[str, str]]) -> list[str]:
+    return [
+        clean(row.get("record_id"))
+        for row in rows
+        if clean(row.get("status")) in MANUAL_HANDOFF_STATUSES
+    ]
+
+
 def run_downloads(
     records: list[dict[str, str]],
     *,
@@ -114,6 +144,7 @@ def run_downloads(
     open_access: bool,
     include_si: bool,
     batch_size: int,
+    batch_timeout_seconds: int | None = None,
     runner: Runner = subprocess.run,
 ) -> list[dict[str, str]]:
     mapping = {
@@ -142,7 +173,11 @@ def run_downloads(
         ]
         if include_si:
             command.append("--si")
-        payload = invoke(command, runner)
+        payload = invoke(
+            command,
+            runner,
+            timeout_seconds=invocation_timeout(len(group), batch_timeout_seconds),
+        )
         by_doi = {
             normalize_doi(item.get("doi")): item
             for item in result_rows(payload)
@@ -164,7 +199,13 @@ def run_downloads(
         command.extend(["--out", str(output_dir), "--proxy", proxy])
         if include_si:
             command.append("--si")
-        results = result_rows(invoke(command, runner))
+        results = result_rows(
+            invoke(
+                command,
+                runner,
+                timeout_seconds=invocation_timeout(1, batch_timeout_seconds),
+            )
+        )
         result = results[0] if results else {}
         mapping[source["record_id"]].update(
             file_path=relative_file(result.get("file"), output_dir),
@@ -185,7 +226,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--proxy", default="http://127.0.0.1:3456")
     parser.add_argument("--open-access", action="store_true")
     parser.add_argument("--si", action="store_true")
-    parser.add_argument("--batch-size", type=int, default=20)
+    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+    parser.add_argument(
+        "--batch-timeout-seconds",
+        type=int,
+        help=(
+            "maximum wall time for each Node invocation; default is derived as "
+            "30 seconds plus 150 seconds per record"
+        ),
+    )
     return parser
 
 
@@ -196,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     if not 1 <= args.batch_size <= 20:
         print("error: --batch-size must be between 1 and 20", file=sys.stderr)
+        return 2
+    if args.batch_timeout_seconds is not None and args.batch_timeout_seconds < 30:
+        print("error: --batch-timeout-seconds must be at least 30", file=sys.stderr)
         return 2
     ledger = args.ledger or args.finder_dir / "02-paper-ledger.csv"
     output_dir = args.out.expanduser().resolve()
@@ -212,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             open_access=args.open_access,
             include_si=args.si,
             batch_size=args.batch_size,
+            batch_timeout_seconds=args.batch_timeout_seconds,
         )
         write_mapping(mapping_path, rows)
     except AdapterError as exc:
@@ -219,6 +272,13 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     downloaded = sum(bool(row["file_path"]) for row in rows)
     print(f"Finder records={len(rows)} files={downloaded} mapping={mapping_path}")
+    handoff_ids = manual_handoff_record_ids(rows)
+    if handoff_ids:
+        print(
+            "Manual PDF download required for: "
+            + ", ".join(handoff_ids)
+            + ". Use the open Chrome tab, then attach each PDF in chat or pass its local path to Reader --pdf."
+        )
     return 0
 
 

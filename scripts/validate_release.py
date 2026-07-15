@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
-EXPECTED_VERSION = "0.4.2"
+EXPECTED_VERSION = "0.4.3"
 UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
 FORBIDDEN = {
     "private key": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
@@ -83,6 +83,11 @@ def validate_plugin() -> None:
         fail("Downloader upstream workflow reference differs from the pinned Nature Skill")
     if "references/upstream-workflow.md" not in downloader_manifest:
         fail("Downloader manifest does not route operational tasks to the upstream workflow")
+    handoff_policy = downloader / "scripts" / "lib" / "handoff-policy.mjs"
+    if not handoff_policy.is_file():
+        fail("Downloader is missing the strict-publisher handoff policy")
+    if "scripts/lib/handoff-policy.mjs" not in downloader_manifest:
+        fail("Downloader manifest does not route strict publishers to the handoff policy")
 
 
 def validate_profile() -> None:

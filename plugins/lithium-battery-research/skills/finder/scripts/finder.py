@@ -2149,7 +2149,7 @@ def write_reproducibility_artifacts(
         "journal_scope": dict(protocol_document.get("journal_scope") or {}),
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.4.2",
+        "code_version": "finder-v0.4.3",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),

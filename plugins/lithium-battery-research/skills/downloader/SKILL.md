@@ -44,6 +44,20 @@ node scripts/preflight.mjs
 
 The local IEEE hook recognizes `10.1109/*`, normalizes an optional Article ID target, and filters PDF candidates from the upstream CDP-rendered page. It reuses upstream Chrome/CDP, authenticated fetch, PDF writing, status, and Challenge behavior. The IEEE route is fixture-verified only; do not claim that a real authorized IEEE download has passed.
 
+## Strict Publisher Handoff
+
+Read [handoff-policy.mjs](scripts/lib/handoff-policy.mjs) before handling IEEE or ScienceDirect. These publishers use a 15-second page-decision window. This is separate from the upstream PDF byte-transfer timeout, which remains long enough for a genuine file download.
+
+For `10.1109/*`, `ieeexplore.ieee.org`, `sciencedirect.com`, and `linkinghub.elsevier.com`:
+
+- stop automatic page interaction on HTTP `202`, HTTP `403`, HTML challenge, CAPTCHA/WAF, an upstream Challenge status, or no usable PDF candidate inside the decision window;
+- do not invoke the upstream multi-strategy automatic verification handler;
+- preserve the existing upstream handoff status and leave the Chrome tab open;
+- continue the batch with the next paper;
+- tell the researcher to use the open tab to download the PDF manually, then either attach it in chat or provide its local path.
+
+Do not retry a strict publisher repeatedly. Do not describe a handoff as lack of institutional entitlement.
+
 For Reader handoff, run:
 
 ```bash
@@ -54,6 +68,16 @@ python3 ../reader/scripts/reader.py prepare \
 ```
 
 Reader consumes only mapping rows whose upstream status denotes a successful PDF and whose `file_path` is present.
+
+For a manually downloaded file, do not add a Downloader import workflow. Pass the attachment or saved file directly to Reader:
+
+```bash
+python3 ../reader/scripts/reader.py prepare \
+  --pdf <manually-downloaded.pdf> \
+  --output-dir <reader-output-dir>
+```
+
+Repeat `--pdf <path>` for multiple files.
 
 ## Boundaries
 

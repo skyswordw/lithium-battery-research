@@ -132,6 +132,26 @@ class FinderAdapterTests(unittest.TestCase):
         self.assertEqual("failed_after_retry", rows[0]["status"])
         self.assertEqual("", rows[0]["file_path"])
 
+    def test_default_batch_size_and_derived_process_budget_are_bounded(self) -> None:
+        parser = adapter.build_parser()
+        args = parser.parse_args(["--ledger", str(self.ledger), "--out", str(self.out)])
+        self.assertEqual(5, args.batch_size)
+        self.assertIsNone(args.batch_timeout_seconds)
+        self.assertEqual(180, adapter.invocation_timeout(1))
+        self.assertEqual(780, adapter.invocation_timeout(5))
+        self.assertEqual(90, adapter.invocation_timeout(5, configured_seconds=90))
+
+    def test_manual_handoff_statuses_are_reportable_by_record_id(self) -> None:
+        rows = [
+            {"record_id": "ieee-paper", "status": "available_not_downloaded"},
+            {"record_id": "elsevier-paper", "status": "sciencedirect_robot_check"},
+            {"record_id": "oa-paper", "status": "downloaded"},
+        ]
+        self.assertEqual(
+            ["ieee-paper", "elsevier-paper"],
+            adapter.manual_handoff_record_ids(rows),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

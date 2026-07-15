@@ -225,6 +225,22 @@ class ReaderCliTests(unittest.TestCase):
         self.assertEqual("10.1000/downloaded", queue[0]["doi"])
         self.assertEqual("available", queue[0]["pdf_status"])
 
+    def test_prepare_accepts_a_manually_downloaded_pdf_path(self) -> None:
+        manual_pdf = self.root / "manually-downloaded.pdf"
+        manual_pdf.write_bytes(b"%PDF-1.4\nmanual browser handoff fixture\n")
+        self.run_cli(
+            "prepare",
+            "--pdf",
+            str(manual_pdf),
+            "--output-dir",
+            str(self.output),
+        )
+        with (self.output / "01-reading-queue.csv").open(encoding="utf-8", newline="") as handle:
+            queue = list(csv.DictReader(handle))
+        self.assertEqual(1, len(queue))
+        self.assertEqual("available", queue[0]["pdf_status"])
+        self.assertEqual(str(manual_pdf.resolve()), queue[0]["source_pdf"])
+
     def complete_record(self, path: Path) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))
         record["reading_status"] = "complete"

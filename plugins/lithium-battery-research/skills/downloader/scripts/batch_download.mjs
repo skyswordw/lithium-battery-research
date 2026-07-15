@@ -45,6 +45,15 @@ import {
 import { filenameForPdfUrl, findArxivByTitle } from "./lib/open-access.mjs";
 import { discoverIeeePdfCandidates, ieeeRouteForDoi } from "./lib/ieee.mjs";
 import {
+  STRICT_PUBLISHER_DECISION_TIMEOUT_MS,
+  createDecisionDeadline,
+  handoffStatusForHttpStatus,
+  remainingDecisionMs,
+  shouldKeepTabOpen,
+  strictPublisherFor,
+  strictPublisherHandoff,
+} from "./lib/handoff-policy.mjs";
+import {
   articleBundleDirectory,
   downloadWosSupportingInformation,
   exactArticleTitleMatch,
@@ -186,11 +195,57 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
   if (ieeeRoute && debug) {
     process.stderr.write(`[debug][ieee] DOI route -> ${ieeeRoute.targetUrl}\n`);
   }
-  const tab = (await newTab(proxy, "https://doi.org/" + doi)).targetId;
+  const decisionStartedAt = Date.now();
+  const deadline = createDecisionDeadline({ startedAt: decisionStartedAt });
+  let strictPublisher = strictPublisherFor({ doi });
+  const tab = (
+    await newTab(
+      proxy,
+      "https://doi.org/" + doi,
+      strictPublisher ? STRICT_PUBLISHER_DECISION_TIMEOUT_MS : undefined
+    )
+  ).targetId;
+  let finalResult = null;
+  const handoff = (details) => {
+    finalResult = strictPublisherHandoff({ doi, publisher: strictPublisher, ...details });
+    return finalResult;
+  };
   try {
-    const info = await waitForComplete(proxy, tab);
+    let info = await waitForComplete(
+      proxy,
+      tab,
+      strictPublisher
+        ? remainingDecisionMs(deadline)
+        : STRICT_PUBLISHER_DECISION_TIMEOUT_MS
+    );
+    strictPublisher = strictPublisher || strictPublisherFor({ doi, url: info?.url });
+    if (!strictPublisher && info?.ready !== "complete") {
+      info = await waitForComplete(proxy, tab);
+      strictPublisher = strictPublisherFor({ doi, url: info?.url });
+    }
+    if (strictPublisher) {
+      const httpHandoff = handoffStatusForHttpStatus(
+        info?.httpStatus ?? info?.responseStatus ?? info?.status
+      );
+      if (httpHandoff) {
+        return handoff({
+          status: httpHandoff,
+          url: info?.url,
+          reason: `strict publisher returned HTTP ${Number(info?.httpStatus ?? info?.responseStatus ?? info?.status)}`,
+        });
+      }
+      if (!info || remainingDecisionMs(deadline) <= 0) {
+        return handoff({
+          url: info?.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+    }
     const wall = classifyWall(info.url || "", info.title || "");
     if (wall) {
+      if (strictPublisher) {
+        return handoff({ status: wall.status, url: info.url, reason: wall.reason });
+      }
       // Attempt automatic verification before giving up.
       if (debug) process.stderr.write(`[debug][doi] wall detected: ${wall.status} "${wall.reason}" — attempting auto-verification...\n`);
       const verifyResult = await handleVerification(proxy, tab, wall, { debug, maxAttempts: 1 });
@@ -207,22 +262,33 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
           // Clear the title so waitForComplete re-reads it; fall through
         } else {
           // Still blocked after auto-verification — hand off to user.
-          return { doi, status: STATUS.VERIFICATION_AUTO_FAILED, url: info.url, reason: `auto-verify failed (${verifyResult.method || 'unknown'}), still: ${reWall.reason}` };
+          finalResult = { doi, status: STATUS.VERIFICATION_AUTO_FAILED, url: info.url, reason: `auto-verify failed (${verifyResult.method || 'unknown'}), still: ${reWall.reason}` };
+          return finalResult;
         }
       } else {
-        return {
+        finalResult = {
           doi,
           status: verifyResult.attempted ? STATUS.VERIFICATION_AUTO_FAILED : wall.status,
           url: info.url,
           reason: verifyResult.attempted ? `automatic verification did not resolve: ${wall.reason}` : wall.reason,
         };
+        return finalResult;
       }
     }
     // poll: publisher landings often JS-redirect (e.g. linkinghub -> sciencedirect)
     // and inject citation_pdf_url late; re-read a few times before giving up.
     let meta = {};
-    for (let i = 0; i < 4; i++) {
-      await new Promise((r) => setTimeout(r, 1200));
+    for (let i = 0; i < (strictPublisher ? 20 : 4); i++) {
+      if (strictPublisher && remainingDecisionMs(deadline) <= 0) {
+        return handoff({
+          url: meta.url || info.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+      const pauseMs = strictPublisher
+        ? Math.min(1200, remainingDecisionMs(deadline))
+        : 1200;
+      await new Promise((r) => setTimeout(r, pauseMs));
       meta = JSON.parse(
         (await evalJs(
           proxy,
@@ -237,11 +303,22 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
         links.forEach(h=>{if(/\\/pdf|pdfdirect|pdfft|\\.pdf(\\?|$)|\\/doi\\/epdf/i.test(h))cand.push(h);});
         const articleTitle=document.querySelector('meta[name=citation_title]')?.content||document.querySelector('meta[property="og:title"]')?.content||document.querySelector('h1')?.innerText||'';
         return JSON.stringify({cand:[...new Set(cand)].slice(0,6),links,citationDoi,citationPdfUrl,articleId,title:document.title||'',articleTitle,url:location.href,body:(document.body.innerText||'').slice(0,160)});
-      })()`
+      })()`,
+          strictPublisher ? Math.max(1, remainingDecisionMs(deadline)) : undefined
         )) || "{}"
       );
+      strictPublisher = strictPublisher || strictPublisherFor({ doi, url: meta.url });
+      if (strictPublisher && remainingDecisionMs(deadline) <= 0 && !(meta.cand && meta.cand.length)) {
+        return handoff({
+          url: meta.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
       const w = classifyWall(meta.url || "", meta.title || "", meta.body || "");
       if (w) {
+        if (strictPublisher) {
+          return handoff({ status: w.status, url: meta.url, reason: w.reason });
+        }
         // Attempt auto-verification before giving up.
         if (debug) process.stderr.write(`[debug][doi] meta-stage wall: ${w.status} "${w.reason}" — attempting auto-verification...\n`);
         const vr = await handleVerification(proxy, tab, w, { debug, maxAttempts: 1 });
@@ -251,12 +328,13 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
           await new Promise((r) => setTimeout(r, 1500));
           continue;
         }
-        return {
+        finalResult = {
           doi,
           status: vr.attempted ? STATUS.VERIFICATION_AUTO_FAILED : w.status,
           url: meta.url,
           reason: vr.attempted ? `automatic verification did not resolve: ${w.reason}` : w.reason,
         };
+        return finalResult;
       }
       if (meta.cand && meta.cand.length) break;
     }
@@ -291,11 +369,18 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
           `[debug][doi] ${doi} no PDF candidates. url=${meta.url||'?'} title=${meta.title||'?'}\n`
         );
       }
-      return { doi, status: STATUS.NO_AUTHORIZED_PDF_FOUND, url: meta.url };
+      if (strictPublisher) {
+        return handoff({
+          url: meta.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+      finalResult = { doi, status: STATUS.NO_AUTHORIZED_PDF_FOUND, url: meta.url };
+      return finalResult;
     }
 
     if (cleanBundle && bundleTitle && (!meta.articleTitle || !exactArticleTitleMatch(bundleTitle, meta.articleTitle))) {
-      return {
+      finalResult = {
         doi,
         title: meta.articleTitle || "",
         status: STATUS.DO_NOT_AUTO_RETRY,
@@ -304,6 +389,7 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
           ? `WoS title mismatch: expected "${bundleTitle}"`
           : `WoS title could not be verified: expected "${bundleTitle}"`,
       };
+      return finalResult;
     }
 
     const safe = doi.replace(/[\/:*?"<>|]/g, "_");
@@ -336,12 +422,20 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
           res.si = si;
           if ((si?.downloaded || si?.count || 0) > 0) res.status = STATUS.DOWNLOADED_WITH_SI;
         }
-        return res;
+        finalResult = res;
+        return finalResult;
       }
     }
-    return { doi, status: STATUS.PDF_FETCH_FAILED, url: meta.url };
+    finalResult = { doi, status: STATUS.PDF_FETCH_FAILED, url: meta.url };
+    return finalResult;
   } finally {
-    await closeTab(proxy, tab);
+    if (shouldKeepTabOpen(finalResult, { doi })) {
+      process.stderr.write(
+        `[handoff] ${doi}: browser tab left open for manual PDF download; attach the file or pass its path to Reader --pdf\n`
+      );
+    } else {
+      await closeTab(proxy, tab);
+    }
   }
 }
 

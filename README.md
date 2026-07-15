@@ -8,11 +8,11 @@ This repository is also a Codex marketplace. One installation provides five focu
 
 - `finder`: clarify ambiguous research boundaries, choose source coverage and journal range, run reproducible quick, enhanced, or systematic searches, check seed recall, and create a versioned paper list.
 - `citation`: map manuscript claims to metadata-grounded citation candidates and export RIS, EndNote, or Zotero RDF.
-- `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and Reader handoff.
+- `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and quick manual handoff for strict publishers.
 - `reader`: read available PDFs with a fixed evidence framework and build claim-linked paper comparisons.
 - `tracker`: maintain incremental literature state and generate weekly or monthly delta reports.
 
-`writing-assistant` remains outside v0.4.2. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
+`writing-assistant` remains outside v0.4.3. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
 
 ## Install
 
@@ -60,7 +60,7 @@ These labels are static configuration candidates, not a redistribution of an off
 - Enhanced discovery: OpenAlex and Semantic Scholar act as independent discovery sources; Crossref remains verification/fallback, with optional seeds and citation expansion.
 - Systematic work: use enhanced public sources and preserve per-source additions, failures, seeds, and stopping reasons; WoS/Scopus are user-supplied imports, not online login searches. Without those exports, results are reported as a limited systematic search.
 - Imports: CSV, TSV, RIS, BibTeX, WoS, and Scopus exports.
-- Full text: the bundled Nature Downloader handles lawful OA and institution-authorized downloads through the user's Chrome session, school configuration, CDP page scanning, PDF writing, and upstream status codes.
+- Full text: the bundled Nature Downloader handles lawful OA and institution-authorized downloads through the user's Chrome session, school configuration, CDP page scanning, PDF writing, and upstream status codes. IEEE and ScienceDirect use a 15-second page-decision window; challenges or missing candidates leave the tab open for manual download, while genuine PDF transfers keep the upstream long timeout.
 - Runtime dependency: Node.js 22+, Python 3, Chrome remote debugging, and the separately installed `web-access-main` CDP proxy.
 - Browser cookies, passwords, tokens, Authorization headers, and local storage are not read or exported by the plugin.
 
@@ -78,7 +78,7 @@ The test suite covers Search Protocol 1.2 plus 1.0/1.1 compatibility, Finder sch
 
 Finder 会先展示研究目的、期刊范围、来源角色、查全限制、精确年份和执行成本；未经确认不会检索，也不会自动串联其他 Skill。快速摸底默认采用 `broad-ranked`，避免仅因不在 51 本候选中而漏掉新工程研究。完成后交付论文清单、文献筛选记录、纳入论文和待确认论文，并分别询问是否查漏、收紧范围、获取全文、结构化阅读或补充引用。
 
-内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 以 Nature Downloader 为主体，复用用户已授权的 Chrome/CDP 会话处理开放获取、机构授权、学校配置、PDF 写入和上游状态；Finder 适配层只生成最小全文文件对应表，Reader 再消费成功文件。插件不会读取或导出账号、Cookie、Token、Authorization 或浏览器存储。
+内置期刊分区仅标记为候选配置，不替代用户通过正式渠道核验中科院分区。Downloader 以 Nature Downloader 为主体，复用用户已授权的 Chrome/CDP 会话处理开放获取、机构授权、学校配置、PDF 写入和上游状态；IEEE、ScienceDirect 等严格站点在 15 秒页面判断窗口内没有得到可用 PDF 候选时立即交给用户，保留浏览器标签页，不继续自动处理。用户可将手动下载的 PDF 附加到聊天或提供本地路径，由 Reader 直接读取。Finder 适配层只生成最小全文文件对应表，Reader 再消费成功文件。插件不会读取或导出账号、Cookie、Token、Authorization 或浏览器存储。
 
 ## License
 

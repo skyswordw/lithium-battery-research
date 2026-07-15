@@ -1,5 +1,5 @@
 name: downloader
-version: 0.4.2
+version: 0.4.3
 description: >
   Adapt the Nature Downloader for Finder include records, authorized Chrome/CDP
   downloads, school configuration, upstream status handling, and Reader handoff.
@@ -24,5 +24,9 @@ references:
       path: scripts/preflight.mjs
     - condition: run DOI/title downloads through the authorized Chrome session
       path: scripts/batch_download.mjs
+    - condition: >
+        decide whether IEEE, ScienceDirect, or another configured strict
+        publisher must stop automatic interaction and hand control to the user
+      path: scripts/lib/handoff-policy.mjs
     - condition: inspect canonical Nature Downloader status semantics
       path: scripts/lib/status-codes.mjs
