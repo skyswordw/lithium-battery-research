@@ -9,10 +9,10 @@ This repository is also a Codex marketplace. One installation provides five focu
 - `finder`: clarify ambiguous research boundaries, choose source coverage and journal range, run reproducible quick, enhanced, or systematic searches, check seed recall, and create a versioned paper list.
 - `citation`: map manuscript claims to metadata-grounded citation candidates and export RIS, EndNote, or Zotero RDF.
 - `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and quick manual handoff for strict publishers.
-- `reader`: read available PDFs with a fixed evidence framework and build claim-linked paper comparisons.
-- `tracker`: maintain incremental literature state and generate weekly or monthly delta reports.
+- `reader`: combine Nature Reader source mapping and full-paper views with lithium-battery conditions, evidence maturity, and comparison gates.
+- `tracker`: provide a researcher-facing literature radar over deterministic incremental state and source-failure-aware updates.
 
-`writing-assistant` remains outside v0.4.3. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
+`writing-assistant` remains outside v0.4.4. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
 
 ## Install
 
@@ -70,7 +70,7 @@ These labels are static configuration candidates, not a redistribution of an off
 ./scripts/test.sh
 ```
 
-The test suite covers Search Protocol 1.2 plus 1.0/1.1 compatibility, Finder schema v2, scope and cost gates, journal profiles, source roles, the upstream Nature Downloader Node/Python tests, Finder-to-full-text mapping, the offline IEEE route fixture, Reader mapping consumption, citation exports, Tracker state, and release structure.
+The test suite covers Search Protocol 1.2 plus 1.0/1.1 compatibility, Finder schema v2, scope and cost gates, journal profiles, source roles, pinned Nature workflows, Reader source and task routing, lithium-battery evidence fields, Radar profile/state behavior, Nature Downloader, citation exports, and release structure.
 
 ## 中文说明
 

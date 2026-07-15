@@ -690,6 +690,16 @@ class TrackerTests(unittest.TestCase):
         self.assertNotIn("Protocol", index)
         self.assertNotIn("hash", index.casefold())
 
+    def test_source_failure_index_does_not_claim_zero_results(self) -> None:
+        index = TRACKER_MODULE.render_radar_index(
+            TRACKER_MODULE.dt.date(2026, 7, 15), [], [],
+            {"overall_status": "failed", "entries": []}, None,
+        )
+        self.assertIn("已确认候选：0 篇", index)
+        self.assertIn("无法完整判断是否存在新增或更新", index)
+        self.assertNotIn("本轮候选：0 篇", index)
+        self.assertNotIn("本轮来源正常", index)
+
     def test_legacy_profileless_run_remains_compatible(self) -> None:
         ledger = self.ledger("legacy.csv", [self.record("Legacy run", "10.1000/legacy")])
         self.run_tracker(ledger, "legacy-run", "2026-07-01")

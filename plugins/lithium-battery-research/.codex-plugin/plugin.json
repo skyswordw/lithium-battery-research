@@ -1,7 +1,7 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.4.3",
-  "description": "Add a lithium-battery research workflow layer to Nature Skills for reproducible search plans, domain screening, journal-scope governance, and comparable evidence.",
+  "version": "0.4.4",
+  "description": "Add a lithium-battery research workflow layer to Nature Skills for reproducible search plans, domain screening, comparable evidence, and ongoing literature radar.",
   "author": {
     "name": "Lithium Battery Research Maintainers"
   },
@@ -19,7 +19,7 @@
   "interface": {
     "displayName": "Lithium Battery Research",
     "shortDescription": "Lithium-battery research workflows on Nature Skills",
-    "longDescription": "Turn ambiguous lithium-battery questions into confirmed, reproducible searches with cell/module/pack boundaries, domain routes, explicit source roles, governed journal-scope presets, seed recall, research-paper lists, comparable evidence, and Nature Skills-based full-text infrastructure.",
+    "longDescription": "Turn ambiguous lithium-battery questions into confirmed searches, source-grounded full-paper reading, condition-aware evidence comparison, and deterministic literature radar with cell/module/pack boundaries, domain routes, journal-scope governance, and Nature Skills-based infrastructure.",
     "developerName": "Lithium Battery Research Maintainers",
     "category": "Education",
     "capabilities": [
@@ -30,7 +30,8 @@
     "defaultPrompt": [
       "Help me clarify and search a focused lithium-battery research question",
       "Screen my literature export and prepare a traceable research-paper list",
-      "Download included Finder papers through OA or my authorized Chrome session"
+      "Read lithium-battery papers with source-grounded engineering evidence",
+      "Monitor a confirmed search scope with a lithium-battery literature radar"
     ]
   }
 }

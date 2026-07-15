@@ -54,13 +54,13 @@ DOMAIN_FIELDS = (
     "evidence_maturity",
 )
 DOMAIN_LABELS = {
-    "battery_context": "Battery context",
-    "system_context": "System context",
-    "test_conditions": "Test conditions",
-    "intervention": "Intervention",
-    "model_validation": "Model validation",
-    "outcomes": "Outcomes",
-    "evidence_maturity": "Evidence maturity",
+    "battery_context": "电芯背景",
+    "system_context": "系统背景",
+    "test_conditions": "测试条件",
+    "intervention": "干预或加热方案",
+    "model_validation": "模型验证",
+    "outcomes": "结果指标",
+    "evidence_maturity": "证据成熟度",
 }
 QUEUE_FIELDS = (
     "paper_id",
@@ -659,6 +659,7 @@ def collect_claims(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 if isinstance(claim, dict) and clean(claim.get("claim_id")):
                     enriched = dict(claim)
                     enriched["paper_id"] = paper_id
+                    enriched["paper_title"] = clean(record.get("metadata", {}).get("title"))
                     enriched["dimension"] = dimension
                     claims[clean(claim["claim_id"])] = enriched
     return claims
@@ -735,13 +736,13 @@ def dimension_summary(record: dict[str, Any], name: str) -> str:
 def domain_value_text(item: dict[str, Any]) -> str:
     status = clean(item.get("status"))
     if status in {"not-reported", "not-applicable"}:
-        return status.replace("-", " ")
+        return {"not-reported": "未报告", "not-applicable": "不适用"}[status]
     value = clean(item.get("value"))
     unit = clean(item.get("unit"))
     rendered = " ".join(part for part in (value, unit) if part)
     if status == "derived":
-        rendered += f" (derived: {clean(item.get('formula')) or 'formula missing'})"
-    return rendered or "unresolved"
+        rendered += f"（派生值：{clean(item.get('formula')) or '缺少公式'}）"
+    return rendered or "待确认"
 
 
 def render_domain_groups(record: dict[str, Any], fields: Iterable[str]) -> list[str]:
@@ -749,11 +750,11 @@ def render_domain_groups(record: dict[str, Any], fields: Iterable[str]) -> list[
     for field in fields:
         values = record.get(field, [])
         if not isinstance(values, list) or not values:
-            lines.append(f"- {DOMAIN_LABELS[field]}: unresolved")
+            lines.append(f"- {DOMAIN_LABELS[field]}：待确认")
             continue
         for item in values:
             if isinstance(item, dict):
-                lines.append(f"- {DOMAIN_LABELS[field]}: {domain_value_text(item)}")
+                lines.append(f"- {DOMAIN_LABELS[field]}：{domain_value_text(item)}")
     return lines
 
 
@@ -795,8 +796,8 @@ def missing_items(record: dict[str, Any]) -> list[str]:
 
 
 def render_researcher_analysis(record: dict[str, Any]) -> list[str]:
-    conclusion = dimension_summary(record, "delta") or dimension_summary(record, "evidence") or "Unresolved."
-    boundary = dimension_summary(record, "limitation") or "Unresolved."
+    conclusion = dimension_summary(record, "delta") or dimension_summary(record, "evidence") or "待确认。"
+    boundary = dimension_summary(record, "limitation") or "待确认。"
     method_parts = [
         value for value in (
             dimension_summary(record, "representation"),
@@ -810,28 +811,28 @@ def render_researcher_analysis(record: dict[str, Any]) -> list[str]:
             dimension_summary(record, "delta"),
         ) if value
     ]
-    lines = ["## Conclusion", "", conclusion, "", "## Applicability boundary", "", boundary, ""]
-    lines.extend(["## Object and conditions", ""])
+    lines = ["## 结论", "", conclusion, "", "## 适用边界", "", boundary, ""]
+    lines.extend(["## 研究对象与工况", ""])
     lines.extend(render_domain_groups(record, ("battery_context", "system_context", "test_conditions", "intervention")))
-    lines.extend(["", "## Method or model", "", " ".join(method_parts) or "Unresolved.", ""])
-    lines.extend(["## Quantitative results", ""])
+    lines.extend(["", "## 方法或模型", "", " ".join(method_parts) or "待确认。", ""])
+    lines.extend(["## 定量结果", ""])
     lines.extend(render_domain_groups(record, ("outcomes",)))
-    lines.extend(["", "## Evidence strength", ""])
+    lines.extend(["", "## 证据强度", ""])
     lines.extend(render_domain_groups(record, ("model_validation", "evidence_maturity")))
     evidence_summary = dimension_summary(record, "evidence")
     if evidence_summary:
         lines.extend(["", evidence_summary])
-    lines.extend(["", "## Significance", "", " ".join(significance_parts) or "Unresolved.", ""])
-    lines.extend(["## Source locations", ""])
+    lines.extend(["", "## 研究意义", "", " ".join(significance_parts) or "待确认。", ""])
+    lines.extend(["## 原文定位", ""])
     locations = claim_source_locations(record)
     lines.extend(f"- {location}" for location in locations)
     if not locations:
-        lines.append("- No source location recorded.")
-    lines.extend(["", "## Missing items", ""])
+        lines.append("- 尚未记录原文位置。")
+    lines.extend(["", "## 未报告与待确认项", ""])
     missing = missing_items(record)
     lines.extend(f"- {item}" for item in missing)
     if not missing:
-        lines.append("- No unresolved item recorded.")
+        lines.append("- 当前没有未解决项。")
     lines.append("")
     return lines
 
@@ -839,7 +840,7 @@ def render_researcher_analysis(record: dict[str, Any]) -> list[str]:
 def render_media_item(item: dict[str, Any], captions: dict[str, dict[str, Any]]) -> list[str]:
     source_id = clean(item.get("id"))
     caption = captions.get(clean(item.get("caption_id")), {})
-    label = "Figure" if source_id.startswith("F") else "Table"
+    label = "图" if source_id.startswith("F") else "表"
     title = clean(item.get("alt_text")) or source_id
     lines = [f'<a id="{source_id}"></a>', f"### {label}: {title}", ""]
     placed_after = clean(item.get("placed_after"))
@@ -852,7 +853,7 @@ def render_media_item(item: dict[str, Any], captions: dict[str, dict[str, Any]])
         lines.extend([f"_{label} asset pending manual extraction._", ""])
     lines.extend(
         [
-            f"**Original caption:** {clean(caption.get('original_text')) or 'Not available.'}",
+            f"**Original caption:** {clean(caption.get('original_text')) or '未提供。'}",
             "",
             f"**中文图注:** {clean(caption.get('translation')) or '未提供。'}",
             "",
@@ -872,16 +873,16 @@ def render_bilingual_body(record: dict[str, Any]) -> list[str]:
     by_placement: dict[str, list[dict[str, Any]]] = {}
     for item in media:
         by_placement.setdefault(clean(item.get("placed_after")), []).append(item)
-    lines = ["## Bilingual source reader", ""]
+    lines = ["## 逐段中英对照", ""]
     if not valid_blocks:
-        lines.extend(["_No source-map blocks have been recorded._", ""])
+        lines.extend(["_尚未建立原文块；当前视图仍为草稿。_", ""])
         return lines
     emitted_media: set[str] = set()
     for block in sorted(valid_blocks, key=lambda item: (item.get("order", 0), clean(item.get("id")))):
         source_id = clean(block.get("id"))
         if source_id.startswith("C") and source_id in {clean(item.get("caption_id")) for item in media}:
             continue
-        page = clean(block.get("page")) or "unknown page"
+        page = clean(block.get("page")) or "页码未知"
         lines.extend(
             [
                 f'<a id="{source_id}"></a>',
@@ -909,9 +910,9 @@ def render_paper(record: dict[str, Any]) -> str:
         f"# {clean(metadata.get('title')) or clean(record.get('paper_id'))}",
         "",
         f"- DOI: `{clean(metadata.get('doi')) or 'not available'}`",
-        f"- Journal: {clean(metadata.get('journal')) or 'not available'}",
-        f"- Year: {clean(metadata.get('year')) or 'not available'}",
-        f"- Reading status: `{clean(record.get('reading_status'))}`",
+        f"- 期刊：{clean(metadata.get('journal')) or '未提供'}",
+        f"- 年份：{clean(metadata.get('year')) or '未提供'}",
+        f"- 阅读状态：`{clean(record.get('reading_status'))}`",
         "",
     ]
     if task in {"structured", "combined", "comparison"}:
@@ -923,16 +924,22 @@ def render_paper(record: dict[str, Any]) -> str:
 
 def render_index(records: list[dict[str, Any]], synthesis: dict[str, Any]) -> str:
     task = clean(records[0].get("reading_task")) or "structured"
-    lines = ["# Lithium Battery Research Reader", "", f"View: {task}", ""]
+    task_label = {
+        "structured": "结构化精读",
+        "bilingual": "全文中英对照",
+        "combined": "结构化精读与中英对照",
+        "comparison": "跨论文比较",
+    }.get(task, task)
+    lines = ["# 锂电文献阅读", "", f"阅读方式：{task_label}", ""]
     if task == "comparison":
         scope = clean(synthesis.get("scope"))
-        lines.extend(["## Cross-paper comparison", "", scope or "Comparison scope is not yet recorded.", ""])
-        lines.append("See [cross-paper synthesis](03-cross-paper-synthesis.md).")
+        lines.extend(["## 跨论文比较", "", scope or "尚未记录比较范围。", ""])
+        lines.append("查看[跨论文综合](03-cross-paper-synthesis.md)。")
         lines.append("")
-    lines.extend(["## Papers", ""])
+    lines.extend(["## 论文", ""])
     for record in records:
         metadata = record.get("metadata", {})
-        title = clean(metadata.get("title")) or "Untitled paper"
+        title = clean(metadata.get("title")) or "题名缺失"
         paper_id = clean(record.get("paper_id"))
         conclusion = dimension_summary(record, "delta") or dimension_summary(record, "evidence")
         boundary = dimension_summary(record, "limitation")
@@ -940,50 +947,59 @@ def render_index(records: list[dict[str, Any]], synthesis: dict[str, Any]) -> st
             [
                 f"### [{title}](papers/{paper_id}.md)",
                 "",
-                conclusion or "Analysis pending.",
+                conclusion or "分析待完成。",
                 "",
-                f"Applicability: {boundary or 'not yet resolved.'}",
+                f"适用边界：{boundary or '待确认。'}",
                 "",
-                f"Status: {clean(record.get('reading_status')) or 'unknown'}",
+                f"状态：{clean(record.get('reading_status')) or '未知'}",
                 "",
             ]
         )
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_synthesis(payload: dict[str, Any]) -> str:
-    lines = ["# Cross-Paper Synthesis", ""]
+def render_synthesis(payload: dict[str, Any], claims: Mapping[str, dict[str, Any]] | None = None) -> str:
+    claims = claims or {}
+    lines = ["# 跨论文综合", ""]
     if clean(payload.get("scope")):
         lines.extend([clean(payload.get("scope")), ""])
     comparisons = payload.get("comparisons", [])
     if not comparisons:
-        lines.extend(["No evidence-linked cross-paper comparison has been recorded.", ""])
+        lines.extend(["尚未记录有原文证据支持的跨论文比较。", ""])
     for item in comparisons:
         if not isinstance(item, dict):
             continue
         lines.extend([f"## {clean(item.get('theme'))}", "", clean(item.get("statement")), ""])
-        for label, field in (("Supporting", "supporting_claim_ids"), ("Contradicting", "contradicting_claim_ids")):
+        for label, field in (("支持证据", "supporting_claim_ids"), ("相反证据", "contradicting_claim_ids")):
             refs = item.get(field, [])
             if refs:
-                lines.append(f"- {label}: " + ", ".join(f"`{clean(ref)}`" for ref in refs))
+                pointers = []
+                for ref in refs:
+                    claim = claims.get(clean(ref), {})
+                    title = clean(claim.get("paper_title")) or "题名缺失"
+                    source_ids = claim.get("source_ids", [])
+                    location = ", ".join(clean(value) for value in source_ids if clean(value))
+                    location = location or locator_text(claim.get("locator")) or "原文位置待补充"
+                    pointers.append(f"{title}（{location}）")
+                lines.append(f"- {label}：" + "；".join(pointers))
         comparability = clean(item.get("comparability"))
         if comparability:
-            lines.append(f"- Comparability: `{comparability}`")
+            lines.append(f"- 可比性：`{comparability}`")
         incompatible = item.get("incompatible_conditions", [])
         if isinstance(incompatible, list) and incompatible:
-            lines.append("- Incompatible conditions: " + "; ".join(clean(value) for value in incompatible))
+            lines.append("- 不相容条件：" + "；".join(clean(value) for value in incompatible))
         ranking = item.get("ranking", [])
         if isinstance(ranking, list) and ranking:
-            lines.append("- Ranking: " + " > ".join(clean(value) for value in ranking))
+            lines.append("- 排序：" + " > ".join(clean(value) for value in ranking))
         elif comparability and comparability != "comparable":
-            lines.append("- Ranking: withheld because conditions are not fully comparable.")
-        lines.extend([f"- Confidence: `{clean(item.get('confidence'))}`", ""])
+            lines.append("- 排序：因条件不完全可比而不作排序。")
+        lines.extend([f"- 置信度：`{clean(item.get('confidence'))}`", ""])
     gaps = payload.get("gaps", [])
-    lines.extend(["## Evidence Gaps", ""])
+    lines.extend(["## 证据缺口", ""])
     if gaps:
         lines.extend(f"- {clean(gap)}" for gap in gaps if clean(gap))
     else:
-        lines.append("- No cross-paper gap has been recorded.")
+        lines.append("- 尚未记录跨论文证据缺口。")
     lines.append("")
     return "\n".join(lines)
 
@@ -1038,7 +1054,7 @@ def render_workspace(output: Path, allow_invalid: bool = False) -> list[str]:
     errors.extend(validate_synthesis(synthesis, set(claims)))
     write_csv(output / "01-reading-queue.csv", QUEUE_FIELDS, queue_rows)
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, evidence_rows)
-    (output / "03-cross-paper-synthesis.md").write_text(render_synthesis(synthesis), encoding="utf-8")
+    (output / "03-cross-paper-synthesis.md").write_text(render_synthesis(synthesis, claims), encoding="utf-8")
     (output / "index.md").write_text(render_index(records, synthesis), encoding="utf-8")
 
     checks = ["# Human Check", ""]

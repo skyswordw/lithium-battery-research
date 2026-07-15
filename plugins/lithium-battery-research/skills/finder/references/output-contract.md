@@ -2,7 +2,7 @@
 
 ## Fixed Outputs
 
-Every completed v0.4.3 run contains nine result files, two machine-readable control files, and the paper directory:
+Every completed v0.4.4 run contains nine result files, two machine-readable control files, and the paper directory:
 
 ```text
 00-intake.md

@@ -9,7 +9,7 @@ Lithium Battery Research is a domain research workflow built on Nature Skills, n
 | Nature Skills and other pinned upstream components | Scholarly-source access patterns, Chrome/CDP operation, lawful full-text downloading, general citation foundations, and document-reading infrastructure |
 | Lithium Battery Research | Battery research-question modeling, cell/module/pack scope, materials/thermal-management/BMS routing, inclusion and exclusion boundaries, journal-range governance, seed recall, Finder paper-list contracts, and Reader evidence structures |
 
-Downloader remains the pinned Nature Downloader implementation with only thin Finder, Reader, preflight, and IEEE routing adapters. Citation and Reader retain their present boundaries while their upstream capability matrices guide later patch releases.
+Downloader remains the pinned Nature Downloader implementation with only thin Finder, Reader, preflight, and IEEE routing adapters. Reader uses pinned Nature Reader workflows for source handling and readable full-paper views while retaining one local evidence engine. The literature Radar uses Nature Pipeline's neutral research workflow ideas over the existing deterministic Tracker state engine; it does not vendor a second scheduler, delivery system, or archive.
 
 ## Deletion Test
 
@@ -31,4 +31,4 @@ Domain configuration is justified when it changes scientific decisions, such as 
 
 Researcher-facing language uses 论文清单, 文献筛选记录, 纳入论文, 待确认论文, 全文文件对应表, and 全文获取记录. Internal filenames and schema identifiers remain stable so Finder, Downloader, Reader, and Tracker can interoperate.
 
-Finder authorizes only retrieval and screening. Full-text acquisition, structured reading, and citation work each require a separate user choice after the paper list is complete.
+Finder authorizes only retrieval and screening. Full-text acquisition, structured reading, citation work, and any scheduled Radar or downstream action each require a separate user choice.

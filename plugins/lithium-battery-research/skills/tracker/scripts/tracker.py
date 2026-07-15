@@ -828,18 +828,24 @@ def render_radar_index(
     digest_limit = int((profile or {}).get("digest_limit", 5))
     selected_candidates = ranked[:candidate_limit]
     digest = selected_candidates[:digest_limit]
+    coverage_limited = source_status.get("overall_status") in {"partial", "failed"}
+    count_prefix = "已确认" if coverage_limited else "本轮"
     lines = [
         "# Lithium Battery Radar / 文献雷达", "",
         f"- 更新日期：{as_of.isoformat()}",
-        f"- 本轮候选：{len(selected_candidates)} 篇",
-        f"- 重点阅读：{len(digest)} 篇", "",
+        f"- {count_prefix}候选：{len(selected_candidates)} 篇",
+        f"- {count_prefix}重点阅读：{len(digest)} 篇", "",
     ]
-    if source_status.get("overall_status") in {"partial", "failed"}:
+    if coverage_limited:
         lines.extend((
             "> 来源失败不等于零结果；既有记录已保留，本期内容可能不完整。", "",
         ))
     if not digest:
-        lines.extend(("本轮没有需要新增或更新的重点文献。", ""))
+        message = (
+            "来源异常，本轮无法完整判断是否存在新增或更新；当前没有可确认的重点文献。"
+            if coverage_limited else "本轮来源正常，没有需要新增或更新的重点文献。"
+        )
+        lines.extend((message, ""))
     else:
         lines.extend(("## 重点文献", ""))
         for record in digest:

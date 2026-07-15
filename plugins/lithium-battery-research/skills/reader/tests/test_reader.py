@@ -542,7 +542,9 @@ class ReaderCliTests(unittest.TestCase):
         ledger = (self.output / "02-evidence-ledger.csv").read_text(encoding="utf-8")
         self.assertIn(first_claim, ledger)
         self.assertIn("full_text", ledger)
-        self.assertIn(first_claim, (self.output / "03-cross-paper-synthesis.md").read_text(encoding="utf-8"))
+        synthesis_md = (self.output / "03-cross-paper-synthesis.md").read_text(encoding="utf-8")
+        self.assertNotIn(first_claim, synthesis_md)
+        self.assertIn("Low-temperature battery heating（section=problem; page=1）", synthesis_md)
 
     def test_metadata_cannot_support_scientific_claim(self) -> None:
         record_path = self.prepare()
@@ -636,7 +638,7 @@ class ReaderCliTests(unittest.TestCase):
         self.run_cli("render", "--output-dir", str(self.output))
         self.run_cli("validate", "--output-dir", str(self.output))
         rendered = (self.output / "03-cross-paper-synthesis.md").read_text(encoding="utf-8")
-        self.assertIn("Ranking: withheld", rendered)
+        self.assertIn("排序：因条件不完全可比而不作排序", rendered)
 
     def test_combined_display_is_researcher_facing_and_bilingual(self) -> None:
         self.run_cli(
@@ -678,22 +680,22 @@ class ReaderCliTests(unittest.TestCase):
         self.assertNotIn("Paper ID", index)
         self.assertNotIn(record["dimensions"]["delta"]["claims"][0]["claim_id"], index)
         headings = [
-            "## Conclusion",
-            "## Applicability boundary",
-            "## Object and conditions",
-            "## Method or model",
-            "## Quantitative results",
-            "## Evidence strength",
-            "## Significance",
-            "## Source locations",
-            "## Missing items",
+            "## 结论",
+            "## 适用边界",
+            "## 研究对象与工况",
+            "## 方法或模型",
+            "## 定量结果",
+            "## 证据强度",
+            "## 研究意义",
+            "## 原文定位",
+            "## 未报告与待确认项",
         ]
         self.assertEqual(sorted(paper.index(value) for value in headings), [paper.index(value) for value in headings])
         self.assertIn("**Original:** Heating reached the target in 120 s.", paper)
         self.assertIn("**中文:** 加热在 120 s 内达到目标。", paper)
         self.assertIn("**Original caption:** Temperature response.", paper)
         self.assertIn("**中文图注:** 温度响应。", paper)
-        self.assertLess(paper.index('**Source:** p.1 S001'), paper.index("### Figure: Temperature response"))
+        self.assertLess(paper.index('**Source:** p.1 S001'), paper.index("### 图: Temperature response"))
 
 
 if __name__ == "__main__":

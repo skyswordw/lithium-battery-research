@@ -1,13 +1,13 @@
 # Upstream Capability Audit
 
-This audit records follow-up work for Citation, Finder, and Reader. v0.4.2 changes Finder's domain search workflow and public terminology, but does not rewrite Citation or Reader implementations.
+This audit records the retained boundaries for Citation, Finder, Reader, and Radar. v0.4.4 adopts Nature Reader workflow material and Nature Literature Pipeline interaction patterns without creating second execution backends.
 
 Use the [product boundary](product-boundary.md) as the governing test: if removing lithium-specific configuration leaves behavior essentially unchanged, treat the capability as general infrastructure and prefer a mature pinned upstream implementation.
 
 ## Audit Basis
 
 - Citation provenance: `Yuan1z0825/nature-skills`, `skills/nature-citation`, commit `5d2ba1dee1c087be6de8f4a8aad4b27f04974be9`, matching the current third-party notice.
-- Finder and Reader comparison snapshot: `Yuan1z0825/nature-skills`, commit `22cff091926dddd2ca54bde7d7693aba92c2c7e9`.
+- Reader and literature-pipeline adaptation snapshot: `Yuan1z0825/nature-skills`, commit `3f03388dc4c183ec0acc92176fcbf3f9b504041e`.
 - A comparison snapshot is not an adoption decision. Any future reuse must pin its own source commit, license, retained files, and local changes.
 
 ## Citation Matrix
@@ -61,7 +61,11 @@ A future Finder revision should reuse only demonstrably better generic component
 | Finder and Downloader integration | Paper schema v2, consent, minimal mapping | Not provided | Plugin integration differentiation |
 | Output validation | Machine-readable records, evidence records, synthesis validation | Human-readable book/report contract | Complementary outputs |
 
-The preferred combination boundary is: Nature Reader techniques for source-type detection, extraction, OCR routing, figures, and readable presentation; lithium Reader contracts for Finder/Downloader intake, the nine-dimension evidence schema, claim IDs, cross-paper comparison, and validation. Audit licenses and file-level provenance before reusing code or static fragments. Do not create two competing Reader entry points.
+The v0.4.4 combination boundary is: pinned Nature Reader workflows for source-type detection, OCR routing, figures, source maps, bilingual reading, and grounded follow-up; one lithium Reader engine for Finder/Downloader intake, evidence validation, condition-aware battery fields, and cross-paper comparability. There is no second Reader entry point.
+
+## Radar Matrix
+
+Nature Literature Pipeline contributes monitoring-profile, digest, reading-depth, calibration, scheduling-verification, and raw-archive interaction patterns. It does not provide a deterministic executable state engine or unit tests. The local Tracker therefore remains the single engine for identity, idempotence, source-failure semantics, atomic state, and deltas, while the user-facing Skill is presented as Lithium Battery Radar. Product-specific Hermes, messaging, knowledge-base, CNKI, team, and filesystem examples are not retained.
 
 ## Follow-Up Order
 

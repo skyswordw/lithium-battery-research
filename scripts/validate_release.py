@@ -14,8 +14,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
-EXPECTED_VERSION = "0.4.3"
+EXPECTED_VERSION = "0.4.4"
 UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
+UPSTREAM_READER_COMMIT = "3f03388dc4c183ec0acc92176fcbf3f9b504041e"
+UPSTREAM_READER_HASH_MANIFEST_SHA256 = "fadd4f779d548c0503f0671d0c9671b5b9f2ec6f100fcf379691c0161db60e28"
 FORBIDDEN = {
     "private key": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
     "credential URL": re.compile(r"https?://[^/@\s]+:[^/@\s]+@"),
@@ -88,6 +90,31 @@ def validate_plugin() -> None:
         fail("Downloader is missing the strict-publisher handoff policy")
     if "scripts/lib/handoff-policy.mjs" not in downloader_manifest:
         fail("Downloader manifest does not route strict publishers to the handoff policy")
+
+    for skill_name in ("reader", "tracker"):
+        skill_manifest = (PLUGIN / "skills" / skill_name / "manifest.yaml").read_text(encoding="utf-8")
+        if not re.search(rf"(?m)^version:\s*{re.escape(version)}\s*$", skill_manifest):
+            fail(f"{skill_name.title()} manifest version does not match plugin version")
+
+    reader = PLUGIN / "skills" / "reader"
+    pinned = reader / "references" / "upstream" / f"nature-skills-{UPSTREAM_READER_COMMIT}"
+    hash_manifest = pinned / "HASHES.sha256"
+    if not hash_manifest.is_file():
+        fail("Reader is missing its pinned Nature workflow hash manifest")
+    if hashlib.sha256(hash_manifest.read_bytes()).hexdigest() != UPSTREAM_READER_HASH_MANIFEST_SHA256:
+        fail("Reader upstream hash manifest differs from the reviewed Nature commit")
+    entries: list[tuple[str, str]] = []
+    for line in hash_manifest.read_text(encoding="utf-8").splitlines():
+        parts = line.split("  ", 1)
+        if len(parts) != 2 or not re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+            fail("Reader upstream hash manifest is malformed")
+        entries.append((parts[0], parts[1]))
+    retained = sorted(path.relative_to(pinned).as_posix() for path in pinned.rglob("*") if path.is_file() and path != hash_manifest)
+    if len(entries) != 15 or sorted(path for _, path in entries) != retained:
+        fail("Reader pinned Nature workflow must contain exactly the reviewed 15 files")
+    for expected, relative in entries:
+        if hashlib.sha256((pinned / relative).read_bytes()).hexdigest() != expected:
+            fail(f"Reader pinned upstream file changed: {relative}")
 
 
 def validate_profile() -> None:
