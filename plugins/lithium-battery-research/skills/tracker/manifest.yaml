@@ -1,0 +1,20 @@
+name: tracker
+version: 0.4.4
+description: >
+  Deterministic Lithium Battery Radar for profile-bound Finder monitoring,
+  capped internal ranking, evidence-calibrated Chinese digests, and safe state.
+
+always_load:
+  - references/state-and-output-contract.md
+  - references/monitoring-profile.md
+
+references:
+  on_demand:
+    - condition: rank candidates, interpret priority bands, calibrate scores, or write researcher-facing cards
+      path: references/ranking-and-digest.md
+    - condition: discuss cadence, Codex Automation, schedule verification, delivery, or archival boundaries
+      path: references/scheduling-and-archive.md
+    - condition: audit the Nature literature pipeline provenance or resynchronize generalizable ideas
+      path: UPSTREAM.md
+    - condition: plan, run, or validate deterministic Radar state
+      path: scripts/tracker.py
