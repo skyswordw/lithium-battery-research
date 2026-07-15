@@ -1,0 +1,23 @@
+name: downloader
+version: 0.4.0
+description: >
+  Adapt the Nature Downloader for Finder include records, authorized Chrome/CDP
+  downloads, school configuration, upstream status handling, and Reader handoff.
+
+always_load:
+  - SKILL.md
+
+references:
+  on_demand:
+    - condition: maintain or sync the bundled upstream implementation
+      path: UPSTREAM.md
+    - condition: configure school/library access or inspect upstream workflows
+      path: README.md
+    - condition: download Finder include records and write the minimal mapping
+      path: scripts/finder_adapter.py
+    - condition: inspect Node, Python, web-access-main, or CDP proxy readiness
+      path: scripts/preflight.mjs
+    - condition: run DOI/title downloads through the authorized Chrome session
+      path: scripts/batch_download.mjs
+    - condition: inspect canonical Nature Downloader status semantics
+      path: scripts/lib/status-codes.mjs

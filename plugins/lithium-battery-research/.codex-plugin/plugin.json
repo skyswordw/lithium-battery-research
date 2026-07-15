@@ -1,6 +1,6 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Plan, find, screen, acquire, cite, read, compare, and track lithium-battery research papers with reproducible search protocols and traceable evidence policies.",
   "author": {
     "name": "Lithium Battery Research Maintainers"
@@ -19,7 +19,7 @@
   "interface": {
     "displayName": "Lithium Battery Research",
     "shortDescription": "Traceable lithium-battery literature workflows",
-    "longDescription": "Plan reproducible quick or confirmed systematic searches, apply a configured lithium-battery journal profile, exclude warning-list and non-research records, screen topic relevance and publication quality, check seed-paper recall, acquire and verify lawful full texts, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
+    "longDescription": "Plan reproducible quick or confirmed systematic searches, apply a configured lithium-battery journal profile, screen topic relevance and publication quality, download lawful full texts through the bundled Nature Downloader and authorized Chrome access, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
     "developerName": "Lithium Battery Research Maintainers",
     "category": "Education",
     "capabilities": [
@@ -30,7 +30,7 @@
     "defaultPrompt": [
       "Help me clarify and search a focused lithium-battery research question",
       "Screen my literature export and prepare a traceable paper ledger",
-      "Acquire and verify lawful full texts from this confirmed Finder run"
+      "Download included Finder papers through OA or my authorized Chrome session"
     ]
   }
 }

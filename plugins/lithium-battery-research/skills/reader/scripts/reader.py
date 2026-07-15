@@ -83,6 +83,11 @@ SUPPORT_LABELS = {"direct", "inferred", "contradictory"}
 CONFIDENCE_LABELS = {"high", "medium", "low"}
 LOCATOR_FIELDS = ("section", "page", "figure", "table", "supplement")
 INCLUDE_DECISIONS = {"include", "included", "accept", "accepted"}
+NATURE_DOWNLOADER_PDF_STATUSES = {
+    "downloaded",
+    "downloaded_with_si",
+    "open_access_downloaded",
+}
 
 
 class ReaderError(Exception):
@@ -181,8 +186,29 @@ def record_template(item: dict[str, str]) -> dict[str, Any]:
     }
 
 
-def finder_items(ledger: Path, finder_dir: Path) -> list[dict[str, str]]:
+def read_download_mapping(path: Path) -> dict[str, dict[str, str]]:
+    rows = read_csv(path)
+    required = {"record_id", "doi", "file_path", "status"}
+    if rows:
+        missing = sorted(required - set(rows[0]))
+        if missing:
+            raise ReaderError("download mapping is missing fields: " + ", ".join(missing))
+    mapping: dict[str, dict[str, str]] = {}
+    for row in rows:
+        record_id = clean(row.get("record_id"))
+        if not record_id or record_id in mapping:
+            raise ReaderError("download mapping has a missing or duplicate record_id")
+        mapping[record_id] = row
+    return mapping
+
+
+def finder_items(
+    ledger: Path,
+    finder_dir: Path,
+    download_mapping: Path | None = None,
+) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
+    mapping = read_download_mapping(download_mapping) if download_mapping else None
     for row in read_csv(ledger):
         ledger_version = clean(row.get("schema_version"))
         if ledger_version and ledger_version != "2.0":
@@ -190,7 +216,20 @@ def finder_items(ledger: Path, finder_dir: Path) -> list[dict[str, str]]:
         decision = clean(row.get("decision")).lower()
         if decision not in INCLUDE_DECISIONS:
             continue
-        _, pdf_status, pdf_ref = resolve_pdf(row.get("fulltext_path", ""), finder_dir)
+        if mapping is not None:
+            record_id = clean(row.get("record_id"))
+            downloaded = mapping.get(record_id)
+            if (
+                downloaded is None
+                or clean(downloaded.get("status")).casefold() not in NATURE_DOWNLOADER_PDF_STATUSES
+                or not clean(downloaded.get("file_path"))
+            ):
+                continue
+            _, pdf_status, pdf_ref = resolve_pdf(
+                downloaded["file_path"], download_mapping.parent
+            )
+        else:
+            _, pdf_status, pdf_ref = resolve_pdf(row.get("fulltext_path", ""), finder_dir)
         title = clean(row.get("title")) or "Untitled paper"
         doi = normalize_doi(row.get("doi", ""))
         paper_id = stable_paper_id(doi, title, pdf_ref)
@@ -246,6 +285,9 @@ def prepare(args: argparse.Namespace) -> int:
     output = Path(args.output_dir).expanduser().resolve()
     finder_dir = Path(args.finder_dir).expanduser().resolve() if args.finder_dir else None
     ledger = Path(args.ledger).expanduser().resolve() if args.ledger else None
+    download_mapping = (
+        Path(args.download_mapping).expanduser().resolve() if args.download_mapping else None
+    )
     if finder_dir is not None and ledger is None:
         ledger = finder_dir / "02-paper-ledger.csv"
     inferred_finder_dir = finder_dir
@@ -259,17 +301,19 @@ def prepare(args: argparse.Namespace) -> int:
             raise ReaderError(f"Finder handoff is not authorized for Reader: {exc}") from exc
     if ledger is None and not args.pdf:
         raise ReaderError("provide --finder-dir, --ledger, or at least one --pdf")
+    if download_mapping is not None and ledger is None:
+        raise ReaderError("--download-mapping requires a Finder ledger")
     if output.exists() and any((output / name).exists() for name in REQUIRED_OUTPUTS) and not args.force:
         raise ReaderError(f"reader workspace already exists: {output}; use --force to refresh templates")
 
     items: list[dict[str, str]] = []
     if ledger is not None:
         base = finder_dir or ledger.parent
-        items.extend(finder_items(ledger, base))
+        items.extend(finder_items(ledger, base, download_mapping))
     items.extend(standalone_item(Path(value)) for value in args.pdf)
     items = deduplicate_items(items)
     if not items:
-        raise ReaderError("no included Finder records or supplied PDFs were found")
+        raise ReaderError("no included Finder records with successful PDFs or supplied PDFs were found")
 
     (output / "records").mkdir(parents=True, exist_ok=True)
     (output / "papers").mkdir(parents=True, exist_ok=True)
@@ -280,6 +324,8 @@ def prepare(args: argparse.Namespace) -> int:
     write_csv(output / "01-reading-queue.csv", QUEUE_FIELDS, items)
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, [])
     source_line = display_path(ledger) if ledger is not None else "user-supplied PDFs"
+    if download_mapping is not None:
+        source_line += f"; download mapping: {display_path(download_mapping)}"
     handoff_line = "verified" if inferred_finder_dir is not None else "not applicable"
     available = sum(item["pdf_status"] == "available" for item in items)
     output.joinpath("00-reader-intake.md").write_text(
@@ -637,6 +683,10 @@ def build_parser() -> argparse.ArgumentParser:
     prepare_parser.add_argument("--finder-dir", help="Finder output directory")
     prepare_parser.add_argument("--ledger", help="Finder-compatible paper ledger CSV")
     prepare_parser.add_argument("--workflow-consent", help="explicit Finder workflow-consent.json path")
+    prepare_parser.add_argument(
+        "--download-mapping",
+        help="Nature Downloader record_id,doi,file_path,status mapping",
+    )
     prepare_parser.add_argument("--pdf", action="append", default=[], help="additional PDF; repeatable")
     prepare_parser.add_argument("--output-dir", required=True)
     prepare_parser.add_argument("--force", action="store_true", help="refresh generated templates")

@@ -1,4 +1,4 @@
 interface:
   display_name: "Lithium Battery Downloader"
-  short_description: "Acquire verified OA PDFs and route strict sites to Browser"
-  default_prompt: "Use $downloader to plan verified OA retrieval, hand strict publisher sites to the authorized Codex Browser, and validate every imported full text."
+  short_description: "Download Finder papers through OA or authorized Chrome access"
+  default_prompt: "Use $downloader to convert my Finder includes, run the bundled Nature Downloader through my authorized Chrome session, and prepare successful PDFs for Reader."

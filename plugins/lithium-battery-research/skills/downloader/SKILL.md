@@ -1,74 +1,84 @@
 ---
 name: downloader
-description: Plan, acquire, and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download explicitly open-access PDFs from trusted public metadata, route IEEE or ScienceDirect-style strict sites to the built-in Browser, import researcher- or browser-obtained PDFs, batch metadata preparation with gpt-5.6-luna, or prepare validated full texts for Reader. Do not use to bypass access controls, retain credentials or browser state, discover papers, or interpret scientific claims.
+description: Download lawful open-access or institution-authorized research full text by reusing the user's Chrome session through the bundled Nature Downloader. Use after Finder has produced included papers, when downloading DOI/title lists, configuring a school library route, handling Nature Downloader status results, or preparing successful PDFs for Reader. Requires Node.js 22+, Python 3, Chrome remote debugging, and the external web-access-main CDP proxy.
 ---
 
 # Downloader
 
-Acquire full texts without changing Finder screening decisions. Read [access-policy.md](references/access-policy.md) before retrieval and [output-contract.md](references/output-contract.md) before handoff. Treat [strict-sites.json](references/strict-sites.json) as the only strict-site routing source.
+Use the bundled adaptation of `nature-downloader` as the only download backend. Read [UPSTREAM.md](UPSTREAM.md) when maintaining or syncing the implementation. Read [README.md](README.md) only when configuring school/library access or using the upstream workflows directly.
 
-## Plan Offline
+Do not add a second downloader, a separate acquisition ledger, or another PDF identity/checksum layer. Keep Nature Downloader's own PDF signature, HTML-response, and size checks. Let Reader report files that later prove unreadable or anomalous.
+
+## Preflight
+
+Run from this Skill directory:
 
 ```bash
-python3 scripts/downloader.py plan \
+node scripts/preflight.mjs
+```
+
+Inspect Node.js 22+, Python 3, Chrome remote debugging, `web-access-main/scripts/check-deps.mjs`, and the default CDP proxy at `http://127.0.0.1:3456`. `web-access-main` is an upstream external runtime dependency and is not bundled here. Set `WEB_ACCESS_MAIN` to its root when it is installed outside the usual `.codex/skills`, `.agents/skills`, or `.claude/skills` locations.
+
+Treat preflight as an advisory visibility check. It is not called by the Finder adapter or upstream download CLI and does not change their execution semantics. A nonzero result on this development Mac is expected while the external runtime is absent and does not fail offline development acceptance. Before real Chrome validation, obtain and start `web-access-main` according to its own confirmed documentation. Do not invent its repository, version, license, or installation command, install it automatically, or change global Codex configuration.
+
+## Download Finder Includes
+
+Convert Finder's `02-paper-ledger.csv` and invoke the bundled Nature Downloader:
+
+```bash
+python3 scripts/finder_adapter.py \
   --finder-dir <finder-output-dir> \
-  --output-dir <downloader-output-dir>
+  --out <download-output-dir>
 ```
 
-Require a matching Finder `workflow-consent.json`. `plan` makes no network requests. It creates Browser tasks immediately for configured strict sites and writes `04-delegation-plan.json` only when at least 10 included records qualify for batching.
+The adapter reads only `decision=include`, passes DOI records to `batch_download.mjs --dois`, and uses the upstream exact-title path for DOI-less records. Add `--open-access` to restrict DOI-less title lookup to the upstream OA title route. Add `--si` only when supporting information was requested.
 
-For 10 or more records, delegate only the batches listed in that plan to `gpt-5.6-luna`, with no more than two concurrent batches. Let Luna normalize metadata, organize OA-source results, classify strict sites, prepare Browser tasks, check ledgers, and scan privacy. Keep byte downloads, user authorization, Browser control, challenge decisions, identity conflicts, and final acceptance in the main agent. Do not delegate a single paper.
+The output is the upstream PDF directory plus:
 
-## Authorize OA Retrieval
+```text
+download-mapping.csv
+```
 
-Explain the request scale and ask before network access. Then run:
+with exactly:
+
+```text
+record_id,doi,file_path,status
+```
+
+Keep upstream status values unchanged. A missing Chrome/CDP session becomes `failed_after_retry` in the mapping rather than an adapter crash.
+
+## Direct Nature Downloader Use
+
+Use the upstream CLI when Finder input is not involved:
 
 ```bash
-python3 scripts/downloader.py authorize \
-  --output-dir <downloader-output-dir> \
-  --access-mode oa-only
+node scripts/batch_download.mjs \
+  --dois "10.x/a,10.y/b" \
+  --out <download-output-dir>
 
-python3 scripts/downloader.py run --output-dir <downloader-output-dir>
+node scripts/batch_download.mjs \
+  --title "<exact title>" \
+  --open-access \
+  --out <download-output-dir>
 ```
 
-Downloader may query Unpaywall when `UNPAYWALL_EMAIL` is configured, OpenAlex, Europe PMC/PMC, and arXiv, then request only trusted OA candidates or Finder-confirmed public URLs. It must accept a response only when HTTP 2xx, `application/pdf`, PDF signature, size, DOI or title identity, and SHA-256 all pass.
+Use `scripts/configure_school.py` and [README.md](README.md) for authorized school/library setup. Reuse only the user's active, authorized Chrome session. Do not read or export cookies, passwords, tokens, Authorization headers, local storage, or browser profiles. Do not bypass paywalls.
 
-`institution-network-direct` remains a deprecated schema 1.1 compatibility value. In v0.3.2 it behaves as OA-only and never authorizes strict-site CLI probing.
+Challenge handling and status transitions belong to the bundled Nature Downloader. Do not add another challenge state machine. Never ask for credentials; follow upstream user-handoff statuses when interaction is required.
 
-## Use Browser For Strict Sites
+## IEEE Route
 
-For each `browser-required` task:
+Treat `10.1109/*` as IEEE. The local IEEE helper only identifies the route, normalizes an optional Article ID target, and filters `citation_pdf_url` or visible IEEE PDF candidates from the CDP-rendered page. It then uses the upstream authenticated fetch and PDF writer. Do not implement a separate Chrome/CDP stack or direct credential/session access.
 
-1. Ask the user to authorize use of the current Codex Browser session.
-2. Open the sanitized article URL in the built-in Browser and wait for normal JavaScript rendering.
-3. Inspect rendered `citation_title`, `citation_doi`, and `citation_pdf_url`, then use a visible `View PDF` or `Download PDF` action.
-4. Do not type credentials, export cookies, tokens, authorization headers, localStorage, or authentication URLs.
-5. Pause for user handling at CAPTCHA, WAF, Turnstile, or slider challenges. Do not automate or bypass them.
-6. Import a successfully downloaded file:
+## Hand Off To Reader
+
+Prepare Reader with the Finder ledger and minimal mapping:
 
 ```bash
-python3 scripts/downloader.py import-pdf \
-  --output-dir <downloader-output-dir> \
-  --pdf <downloaded.pdf> \
-  --record-id <finder-record-id> \
-  --method browser-assisted-manual
+python3 ../reader/scripts/reader.py prepare \
+  --finder-dir <finder-output-dir> \
+  --download-mapping <download-output-dir>/download-mapping.csv \
+  --output-dir <reader-output-dir>
 ```
 
-Use `manual-import` for a researcher-supplied file. With no mapping hint, import only when the PDF uniquely matches one row by DOI or title. Never label a Browser download as OA automation.
-
-## Validate And Handoff
-
-```bash
-python3 scripts/downloader.py validate --output-dir <downloader-output-dir> --completion
-```
-
-Return the download ledger, unresolved Browser/manual queue, and `papers/`. State counts for DOI-verified, title-verified, unresolved, manual, and failed records. Offer Reader as a separate, explicitly confirmed next step.
-
-## Quality Gates
-
-- Keep Finder inputs read-only and preserve every `record_id`.
-- Require Finder handoff consent and task-local authorization before OA network access.
-- Never send CLI requests to configured strict sites, including through redirects.
-- Reject credential-bearing, sensitive-query, private-address, and non-HTTP(S) URLs.
-- Never save HTML, login pages, challenges, identity-mismatched PDFs, credentials, sessions, or Browser state in `papers/`.
-- Do not infer subscription or entitlement from a failed OA or Browser route.
+Reader consumes only mapping rows whose Nature Downloader status is successful and whose `file_path` is present. It performs its normal readability check when preparing or validating the reading workspace.

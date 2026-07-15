@@ -7,7 +7,7 @@ description: Read and compare lithium-battery Research Articles from Finder ledg
 
 Analyze supplied Research Articles with a fixed evidence framework. Treat missing or inaccessible text as a gap, never as permission to infer.
 
-Accept Finder `schema_version=2.0` ledgers and unversioned legacy v0.1 ledgers at the input boundary. Reject unknown versioned ledgers rather than guessing their fields. Use Downloader's validated `papers/` workspace when Finder has only access tasks.
+Accept Finder `schema_version=2.0` ledgers and unversioned legacy v0.1 ledgers at the input boundary. Reject unknown versioned ledgers rather than guessing their fields. When Downloader was used, join its minimal `download-mapping.csv` by `record_id` and consume only Nature Downloader PDF success statuses.
 
 ## Prepare The Workspace
 
@@ -18,12 +18,13 @@ From a Finder output directory, run:
 ```bash
 python3 scripts/reader.py prepare \
   --finder-dir <finder-output-dir> \
+  --download-mapping <download-output-dir>/download-mapping.csv \
   --output-dir <reader-output-dir>
 ```
 
 Finder must first create a `workflow-consent.json` that explicitly approves `reader`. Preparation validates that the consent still matches the confirmed protocol, current paper ledger, and eligible Finder completion state. Never treat search confirmation as reading consent.
 
-Use repeated `--pdf <path>` values to add user-supplied papers. Preparation does not copy or alter PDFs. It creates one structured JSON record per paper under `records/`.
+Omit `--download-mapping` when Finder already has local full-text paths. Use repeated `--pdf <path>` values to add user-supplied papers. Preparation does not copy or alter PDFs. It creates one structured JSON record per paper under `records/`.
 
 ## Read Each Paper
 

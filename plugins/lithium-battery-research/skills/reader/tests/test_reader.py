@@ -68,6 +68,7 @@ class ReaderCliTests(unittest.TestCase):
     def write_ledger(self, rows: list[dict[str, str]], schema_version: str = "2.0") -> None:
         fields = [
             "schema_version",
+            "record_id",
             "title",
             "doi",
             "journal",
@@ -79,7 +80,29 @@ class ReaderCliTests(unittest.TestCase):
         with (self.finder / "02-paper-ledger.csv").open("w", encoding="utf-8", newline="") as handle:
             writer = csv.DictWriter(handle, fieldnames=fields)
             writer.writeheader()
-            writer.writerows([{"schema_version": schema_version, **row} for row in rows])
+            writer.writerows(
+                [
+                    {
+                        "schema_version": schema_version,
+                        "record_id": row.get("record_id", f"record-{index}"),
+                        **row,
+                    }
+                    for index, row in enumerate(rows, start=1)
+                ]
+            )
+
+    def write_download_mapping(self, rows: list[dict[str, str]]) -> Path:
+        downloads = self.root / "downloads"
+        downloads.mkdir(exist_ok=True)
+        mapping = downloads / "download-mapping.csv"
+        with mapping.open("w", encoding="utf-8", newline="") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=("record_id", "doi", "file_path", "status"),
+            )
+            writer.writeheader()
+            writer.writerows(rows)
+        return mapping
 
     def authorize_reader(self) -> None:
         planned = finder_protocol.normalize_intake({
@@ -141,6 +164,66 @@ class ReaderCliTests(unittest.TestCase):
         records = list((self.output / "records").glob("*.json"))
         self.assertEqual(1, len(records))
         return records[0]
+
+    def test_prepare_reads_only_successful_nature_downloader_mapping_rows(self) -> None:
+        self.write_ledger(
+            [
+                {
+                    "record_id": "downloaded-paper",
+                    "title": "Downloaded battery paper",
+                    "doi": "10.1000/downloaded",
+                    "journal": "Applied Energy",
+                    "year": "2025",
+                    "decision": "include",
+                    "fulltext_status": "not-requested",
+                    "fulltext_path": "",
+                },
+                {
+                    "record_id": "failed-paper",
+                    "title": "Unavailable battery paper",
+                    "doi": "10.1000/failed",
+                    "journal": "Applied Energy",
+                    "year": "2024",
+                    "decision": "include",
+                    "fulltext_status": "not-requested",
+                    "fulltext_path": "",
+                },
+            ]
+        )
+        downloads = self.root / "downloads" / "PDFs"
+        downloads.mkdir(parents=True)
+        (downloads / "paper.pdf").write_bytes(b"%PDF-1.4\nreader mapping fixture\n")
+        mapping = self.write_download_mapping(
+            [
+                {
+                    "record_id": "downloaded-paper",
+                    "doi": "10.1000/downloaded",
+                    "file_path": "PDFs/paper.pdf",
+                    "status": "downloaded",
+                },
+                {
+                    "record_id": "failed-paper",
+                    "doi": "10.1000/failed",
+                    "file_path": "",
+                    "status": "failed_after_retry",
+                },
+            ]
+        )
+        self.authorize_reader()
+        self.run_cli(
+            "prepare",
+            "--finder-dir",
+            str(self.finder),
+            "--download-mapping",
+            str(mapping),
+            "--output-dir",
+            str(self.output),
+        )
+        with (self.output / "01-reading-queue.csv").open(encoding="utf-8", newline="") as handle:
+            queue = list(csv.DictReader(handle))
+        self.assertEqual(1, len(queue))
+        self.assertEqual("10.1000/downloaded", queue[0]["doi"])
+        self.assertEqual("available", queue[0]["pdf_status"])
 
     def complete_record(self, path: Path) -> dict:
         record = json.loads(path.read_text(encoding="utf-8"))

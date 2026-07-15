@@ -49,7 +49,7 @@ def top_level_help() -> str:
 class FinderV03RouterContractTests(unittest.TestCase):
     def test_manifest_declares_core_and_on_demand_workflows(self) -> None:
         text = MANIFEST.read_text(encoding="utf-8")
-        self.assertRegex(text, r"(?m)^version:\s*0\.3\.2\s*$")
+        self.assertRegex(text, r"(?m)^version:\s*0\.4\.0\s*$")
         for path in (
             "references/core/protocol-and-gates.md",
             "references/core/tools-and-operations.md",

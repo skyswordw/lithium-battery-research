@@ -1,0 +1,48 @@
+# Upstream
+
+- Repository: https://github.com/Yuan1z0825/nature-skills
+- Subdirectory: `skills/nature-downloader`
+- Commit: `22cff091926dddd2ca54bde7d7693aba92c2c7e9`
+- Commit date: 2026-07-15
+- Upstream license: MIT; retained in `LICENSE`
+
+The pinned commit was also the upstream `main` HEAD when this adaptation was prepared on 2026-07-15.
+
+## Local Changes
+
+The following list is exhaustive for the pinned import.
+
+### Inside `skills/downloader`
+
+- `SKILL.md`: rename the Skill to `downloader` and replace the long upstream router text with the lithium-battery Finder-to-Reader workflow and maintenance boundaries. The upstream operational guide remains unchanged in `README.md` and `README_EN.md`.
+- `agents/openai.yaml` and `manifest.yaml`: use the local Skill name, UI text, and version `0.4.0`.
+- `scripts/finder_adapter.py`: read Finder `02-paper-ledger.csv`, process only included records, invoke the upstream DOI/title CLI, and write `download-mapping.csv` with `record_id,doi,file_path,status`.
+- `scripts/preflight.mjs`: provide an advisory visibility check for Node, Python, the external `web-access-main/scripts/check-deps.mjs`, and the CDP proxy. It is not invoked by the adapter or upstream CLI, does not install anything, and does not change upstream execution semantics.
+- `scripts/lib/ieee.mjs`: identify `10.1109` DOI routes and filter IEEE PDF candidates found in a rendered page.
+- `scripts/batch_download.mjs`: add only the import and small call sites needed to use `scripts/lib/ieee.mjs`; retain upstream Chrome/CDP, authenticated fetch, PDF writing, status, and challenge behavior.
+- `tests/python/test_finder_adapter.py`: cover the Finder adapter and normal missing-browser failure mapping.
+- `tests/fixtures/ieee-9211407.json` and `tests/unit/ieee.test.mjs`: cover the approved IEEE DOI, Article ID, target URL, and offline candidate discovery fixture.
+- `UPSTREAM.md`: record this provenance and synchronization contract.
+
+All other files under `skills/downloader`, including `LICENSE`, are byte-for-byte identical to the pinned upstream commit.
+
+### Outside `skills/downloader`
+
+- `skills/reader/SKILL.md`, `skills/reader/scripts/reader.py`, and `skills/reader/tests/test_reader.py`: accept the minimal mapping by `record_id` and consume only Nature Downloader PDF success statuses.
+- `.codex-plugin/plugin.json`, root `README.md`, `THIRD_PARTY_NOTICES.md`, `scripts/test.sh`, and `scripts/validate_release.py`: describe, test, attribute, and validate the 0.4.0 integration.
+- `skills/finder/manifest.yaml`, `skills/finder/scripts/finder.py`, and `tests/test_finder_v03_contract.py`: update release-version metadata only; Finder behavior is unchanged.
+- Remove the previous Downloader implementation, references, fixtures, tests, and v0.3.2 Downloader eval pack. No compatibility or migration layer is retained.
+
+`web-access-main` is an external runtime dependency of the upstream Nature Downloader. It is not present in the upstream `nature-downloader` subdirectory and is not vendored by this plugin. Its repository, version, license, and installation commands remain unspecified until an authoritative source is confirmed. Real Chrome validation requires installing and starting it according to its own documentation; its absence does not fail offline development acceptance.
+
+No second backend, legacy Downloader workspace compatibility, acquisition ledger, manual queue, or additional PDF verification layer is retained.
+
+## Sync Method
+
+1. Fetch the desired `nature-skills` commit and compare `skills/nature-downloader` with this directory.
+2. Replace upstream-owned files from that subdirectory without normalizing whitespace or line endings, and retain its MIT `LICENSE` unchanged.
+3. Reapply only the local files and focused hooks listed above. Keep the IEEE hook small and continue using upstream CDP and PDF helpers.
+4. Review upstream status-code and CLI changes before updating `finder_adapter.py` or Reader's accepted success statuses.
+5. Compare every file against the pinned subdirectory and confirm that the exhaustive difference list above still matches.
+6. Run the upstream Node/Python tests, adapter tests, Reader tests, syntax checks, and plugin release validation.
+7. Update the pinned commit and local-change list in this file only after the sync passes.
