@@ -7,11 +7,10 @@ description: >
 always_load:
   - references/state-and-output-contract.md
   - references/monitoring-profile.md
+  - references/ranking-and-digest.md
 
 references:
   on_demand:
-    - condition: rank candidates, interpret priority bands, calibrate scores, or write researcher-facing cards
-      path: references/ranking-and-digest.md
     - condition: discuss cadence, Codex Automation, schedule verification, delivery, or archival boundaries
       path: references/scheduling-and-archive.md
     - condition: audit the Nature literature pipeline provenance or resynchronize generalizable ideas

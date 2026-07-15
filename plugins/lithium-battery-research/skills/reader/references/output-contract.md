@@ -15,7 +15,7 @@ papers/
 assets/
 ```
 
-`index.md` is the researcher entry point. It shows paper titles, conclusions, applicability, and status without exposing internal CSV/JSON details or claim IDs. The CSV ledger and JSON records remain compatibility and audit artifacts.
+`index.md` is the researcher entry point. It shows paper titles, conclusions, applicability, and status without exposing internal CSV/JSON details, record IDs, claim IDs, source-map block IDs, local paths, or internal filenames. Default evidence locations use paper title plus a human-readable section, page, figure, or table. Machine locators remain in compatibility/audit artifacts and may be shown only for an explicit traceability request.
 
 ## Record Schema 1.1
 
@@ -59,6 +59,8 @@ Conclusion -> Applicability boundary -> Object and conditions
 -> Method or model -> Quantitative results -> Evidence strength
 -> Significance -> Source locations -> Missing items
 ```
+
+Every comparison view includes `未报告与材料可用性` (or a semantically equivalent heading). For a multi-record input file, inspect every record rather than only the records that report the target metrics. List every record that is abstract-only, image-only/OCR-limited, missing, unreadable, or unavailable, and state the resulting evidence boundary. Do not let a complete table for the readable papers hide limitations elsewhere in the supplied material.
 
 Bilingual and combined views preserve paragraph-level `Original` / `Chinese` pairs. Figures and tables appear near `placed_after`, with original and Chinese captions. Missing OCR, crops, translations, or placement evidence stays in `04-human-check.md`.
 

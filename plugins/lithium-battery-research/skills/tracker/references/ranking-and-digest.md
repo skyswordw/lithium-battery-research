@@ -12,6 +12,13 @@ Radar uses an internal 100-point ordering aid. It never presents a decimal score
 
 Every dimension is clamped to its cap and the total is recalculated from the clamped values. Journal tier, candidate zone, venue prestige, and citation count do not increase evidence strength or any Radar dimension.
 
+## Digest Invariants
+
+- Name every changed paper by title. Internal record IDs are for machine-readable compatibility artifacts and must not replace titles or appear in the default researcher digest.
+- When a citation count changes, describe it as a bibliographic update and explicitly state that it is not stronger scientific evidence.
+- When a highly cited review or prestigious-venue paper is outside the monitored article type, system level, or topic, explain that scope mismatch. Do not imply that it is weak research or admit it because it is prominent.
+- For metadata-only records, explicitly state that methods, performance, and scientific conclusions have not been verified. Apply this boundary to the digest as a whole even when individual cards are concise.
+
 ## Calibration
 
 After two or three real runs, review the selected and rejected candidates with the user:

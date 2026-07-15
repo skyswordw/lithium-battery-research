@@ -267,6 +267,24 @@ class RadarV044PublicPackTests(unittest.TestCase):
         self.assertTrue(all(gate["severity"] == "hard" for gate in gates))
         self.assertTrue(all(gate["failure_action"] == "fail-run" for gate in gates))
 
+    def test_radar_always_loads_bibliometric_and_metadata_boundaries(self) -> None:
+        manifest = (
+            PLUGIN / "skills" / "tracker" / "manifest.yaml"
+        ).read_text(encoding="utf-8")
+        skill = (PLUGIN / "skills" / "tracker" / "SKILL.md").read_text(encoding="utf-8")
+        ranking = (
+            PLUGIN / "skills" / "tracker" / "references" / "ranking-and-digest.md"
+        ).read_text(encoding="utf-8")
+        always_load = manifest.split("references:", 1)[0]
+        self.assertIn("references/ranking-and-digest.md", always_load)
+        self.assertIn("every new, updated, retracted, or warning-changed paper by its title", skill)
+        self.assertIn("do not use them as the visible paper name", skill)
+        self.assertIn("Do not echo local paths", skill)
+        self.assertIn("does not strengthen scientific evidence", skill)
+        self.assertIn("methods, performance, and scientific conclusions remain unverified", skill)
+        self.assertIn("Name every changed paper by title", ranking)
+        self.assertIn("not stronger scientific evidence", ranking)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -45,6 +45,10 @@ The run preserves the existing `00`-`05` artifacts and adds researcher-facing `i
 ## Boundaries
 
 - Radar ranks metadata already supplied by Finder; it never automatically invokes Reader or Downloader.
+- Identify every new, updated, retracted, or warning-changed paper by its title in researcher-facing output. Keep internal record IDs in CSV/JSON compatibility artifacts; do not use them as the visible paper name or expose them in the default digest.
+- Do not echo local paths, fixture names, internal filenames, JSON field paths, or machine-only status keys in the default digest. Translate status changes into research language and keep machine details in compatibility artifacts.
+- When a digest mentions a citation-count change, journal tier, venue prestige, or an excluded high-attention review, state that the bibliometric signal does not strengthen scientific evidence. Explain exclusion by article type or research scope, not by presumed quality.
+- Metadata-only updates always carry an explicit boundary that methods, performance, and scientific conclusions remain unverified.
 - Output is local Markdown and raw run material only. It does not update a curated knowledge base.
 - No external messaging platform is in scope.
 - Do not automatically create a Codex Automation. Create one only after explicit user authorization. After creation, verify that it is visible in the active environment, run it manually once, and confirm the expected local artifacts and source-failure wording. A create-success response alone is insufficient verification.

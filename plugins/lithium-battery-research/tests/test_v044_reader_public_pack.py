@@ -210,6 +210,23 @@ class ReaderV044PublicPackTests(unittest.TestCase):
         self.assertTrue(all(gate["severity"] == "hard" for gate in gates))
         self.assertTrue(all(gate["failure_action"] == "fail-run" for gate in gates))
 
+    def test_reader_comparison_contract_keeps_material_availability_visible(self) -> None:
+        skill = (PLUGIN / "skills" / "reader" / "SKILL.md").read_text(encoding="utf-8")
+        contract = (
+            PLUGIN / "skills" / "reader" / "references" / "output-contract.md"
+        ).read_text(encoding="utf-8")
+        self.assertIn("every comparison view", skill.casefold())
+        self.assertIn("abstract-only", skill)
+        self.assertIn("image-only/OCR-limited", skill)
+        self.assertIn("inventory every supplied record", skill)
+        self.assertIn("source-map block IDs", skill)
+        self.assertIn("paper title plus human-readable section", skill)
+        self.assertIn("未报告与材料可用性", contract)
+        self.assertIn("inspect every record", contract)
+        self.assertIn("Do not let a complete table", contract)
+        self.assertIn("record IDs", contract)
+        self.assertIn("Default evidence locations", contract)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -26,7 +26,9 @@ index.md
 
 Both delta CSV files use Finder's columns unchanged. New-paper output contains current `include` records. Updated-paper output also retains a previously included record when a metadata conflict changes it to `human-review`, because that transition requires attention. Cumulative state retains excluded and human-review records for audit. Weekly means the seven-day window ending on `as_of`; monthly means the calendar month containing `as_of`.
 
-`index.md` is the researcher-facing Chinese digest. It must not expose protocol IDs, hashes, or cumulative-storage terminology. It uses priority bands rather than decimal scores, labels reading depth, and refuses to infer scientific results from metadata-only rows.
+`index.md` is the researcher-facing Chinese digest. It must not expose protocol IDs, hashes, internal record IDs, local paths, fixture/internal filenames, JSON field paths, machine-only status keys, or cumulative-storage terminology. It names every new or changed paper by title, expresses status changes in research language, uses priority bands rather than decimal scores, labels reading depth, and refuses to infer scientific results from metadata-only rows.
+
+If the run contains citation-count changes or excluded high-attention records, `index.md` must say that citation count and venue prominence are not evidence strength; it must attribute exclusion to document type or research scope. A metadata-only digest must also state that methods, performance, and scientific conclusions remain unverified.
 
 ## Failure Semantics
 
