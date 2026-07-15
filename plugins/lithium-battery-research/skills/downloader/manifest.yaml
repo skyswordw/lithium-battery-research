@@ -1,5 +1,5 @@
 name: downloader
-version: 0.4.0
+version: 0.4.1
 description: >
   Adapt the Nature Downloader for Finder include records, authorized Chrome/CDP
   downloads, school configuration, upstream status handling, and Reader handoff.
@@ -9,9 +9,14 @@ always_load:
 
 references:
   on_demand:
+    - condition: >
+        perform any download, configure school/library access, choose the OA or
+        institution-authorized branch, process a batch, interpret statuses,
+        handle a Challenge, or prepare a user takeover or retry
+      path: references/upstream-workflow.md
     - condition: maintain or sync the bundled upstream implementation
       path: UPSTREAM.md
-    - condition: configure school/library access or inspect upstream workflows
+    - condition: inspect the upstream user-facing overview
       path: README.md
     - condition: download Finder include records and write the minimal mapping
       path: scripts/finder_adapter.py

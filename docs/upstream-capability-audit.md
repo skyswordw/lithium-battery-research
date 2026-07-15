@@ -1,0 +1,69 @@
+# Upstream Capability Audit
+
+This audit records follow-up work for Citation, Finder, and Reader. It does not change their implementations in v0.4.1.
+
+## Audit Basis
+
+- Citation provenance: `Yuan1z0825/nature-skills`, `skills/nature-citation`, commit `5d2ba1dee1c087be6de8f4a8aad4b27f04974be9`, matching the current third-party notice.
+- Finder and Reader comparison snapshot: `Yuan1z0825/nature-skills`, commit `22cff091926dddd2ca54bde7d7693aba92c2c7e9`.
+- A comparison snapshot is not an adoption decision. Any future reuse must pin its own source commit, license, retained files, and local changes.
+
+## Citation Matrix
+
+| Capability | Current lithium Skill | Nature Citation | Classification |
+|---|---|---|---|
+| Stable claim segmentation | Retained with stable segment IDs | Provided | Shared infrastructure |
+| Query construction | Retained and adapted for the configured journal profile | Provided | Shared infrastructure |
+| Crossref discovery and metadata | Retained | Provided | Shared infrastructure |
+| Conservative support grading | Retained; metadata remains candidate-only | Provided | Shared research-quality rule |
+| RIS, EndNote, Zotero RDF export | Retained | Provided | Shared infrastructure |
+| Long-text batching | Retained as section batches above about ten segments | Provided | Shared infrastructure |
+| Review artifacts | JSON and Markdown maps retained | Richer upstream review/report flow | Partial retention; audit before change |
+| Chinese operating mode | Not preserved as a distinct core fragment | Provided | Reuse gap, not lithium-specific |
+| Journal scope | Shared 43 strict and 8 supplement lithium-battery journals | Nature/CNS family scope | Lithium-specific differentiation |
+| Finder ledger and downstream consent | Supported | Not a Nature Citation concern | Plugin integration differentiation |
+| Battery-context evidence limits | Chemistry, cell format, temperature, duty cycle, and validation context | Generic claim support | Lithium-specific differentiation |
+
+The present Citation script duplicates several upstream foundations. A future revision should first build a file-and-function retention map, then decide whether to resync the upstream router, Chinese mode, review artifacts, and script before applying only the journal-profile and Finder adapters. Do not replace the lithium journal policy or evidence-context rules with the Nature/CNS whitelist.
+
+## Finder Matrix
+
+| Capability | Current lithium Finder | Nature Academic Search | Classification |
+|---|---|---|---|
+| Multi-source routing and failure disclosure | OpenAlex/Crossref runtime with structured source states | T1/T2/T3 routing across broader scholarly sources | Overlapping infrastructure |
+| Query construction | Search Protocol concept groups and deterministic compilation | General academic query strategy | Overlapping infrastructure |
+| Deduplication and metadata merge | DOI plus fuzzy title/author, conflict review, publisher-version preference | General dedup engine | Overlapping infrastructure |
+| Import formats | CSV/TSV/RIS/BibTeX and WoS/Scopus exports | Citation-file conversion and reference management | Partial overlap |
+| Preflight, retry, and degradation | Deterministic public-API runtime and checkpoints | Script/MCP readiness and fallback rules | Overlapping infrastructure |
+| Scope confirmation | Draft, revise, confirm, cost gate, deterministic protocol ID | No equivalent research-boundary protocol | Lithium workflow differentiation |
+| Journal and warning policy | Fixed 51-journal profile, candidate zone labels, historical warning exclusion | General source selection | Lithium-specific differentiation |
+| Topic and article screening | Battery concepts, article type, evidence level, relevance, human review | General result presentation | Lithium-specific differentiation |
+| Seed recall and gap accounting | Explicit retrieved/excluded/missed state | Related-paper and citation workflows | Lithium workflow differentiation |
+| Reproducible ledger and resume | Search Protocol 1.1, ledger v2, checkpoints, completion states | General search results and MCP workflows | Plugin contract differentiation |
+| PubMed/MeSH and broad biomedical search | Out of current scope | Provided | Upstream-only, adopt only if requirements expand |
+| Citation-impact and strict-other-citation audit | Out of Finder scope | Provided | Separate workflow, not a Finder gap |
+
+A future Finder revision should reuse only demonstrably better generic components, such as source-tier descriptions, converters, or dedup test cases. It should not replace the protocol confirmation gate, battery topic routes, journal/warning policy, seed accounting, or ledger contract. An MCP server remains optional rather than a prerequisite.
+
+## Reader Matrix
+
+| Capability | Current lithium Reader | Nature Reader | Classification |
+|---|---|---|---|
+| Source acquisition boundary | Finder ledger, local PDFs, Downloader mapping | DOI/arXiv, HTML, pasted text, PDF variants | Complementary boundaries |
+| Selectable and scanned PDFs | Basic local PDF/readability path | Explicit source fragments and OCR routing | Upstream infrastructure advantage |
+| Whole-document source map | Evidence locators in structured records | Page/section source mapping | Overlapping infrastructure |
+| Figure and table extraction | Not a primary capability | Dedicated extraction and placement workflow | Upstream-only presentation capability |
+| Grounding and uncertainty | Claim scope, locators, direct/inferred/contradictory support | Strong grounding rules | Shared research-quality rule |
+| Paper analysis schema | Nine dimensions from problem through limitation | General full-paper reading workflow | Lithium research differentiation |
+| Cross-paper synthesis | Claim-ID-linked structured synthesis | Reader-oriented narrative output | Lithium workflow differentiation |
+| Finder and Downloader integration | Ledger v2, consent, minimal mapping | Not provided | Plugin integration differentiation |
+| Output validation | Machine-readable records, evidence ledger, synthesis validation | Human-readable book/report contract | Complementary outputs |
+
+The preferred combination boundary is: Nature Reader techniques for source-type detection, extraction, OCR routing, figures, and readable presentation; lithium Reader contracts for Finder/Downloader intake, the nine-dimension evidence schema, claim IDs, cross-paper comparison, and validation. Audit licenses and file-level provenance before reusing code or static fragments. Do not create two competing Reader entry points.
+
+## Follow-Up Order
+
+1. Audit Citation first because it already declares an upstream adaptation and currently duplicates the upstream execution core.
+2. Audit Reader next around source ingestion and presentation, while keeping the lithium evidence contract authoritative.
+3. Audit Finder last and only at the generic infrastructure layer; its protocol, policy, and ledger are intentional domain behavior.
+4. For each revision, freeze a baseline, write a retention matrix at file and test level, pin a commit, preserve the upstream license, and require behavior parity before adding lithium-specific adapters.

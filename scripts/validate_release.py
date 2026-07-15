@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import re
 import sys
@@ -13,7 +14,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
-EXPECTED_VERSION = "0.4.0"
+EXPECTED_VERSION = "0.4.1"
+UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
 FORBIDDEN = {
     "private key": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
     "credential URL": re.compile(r"https?://[^/@\s]+:[^/@\s]+@"),
@@ -68,6 +70,19 @@ def validate_plugin() -> None:
         match = re.match(r"^---\n(.*?)\n---\n", text, re.S)
         if not match or not re.search(rf"^name:\s*{re.escape(name)}\s*$", match.group(1), re.M):
             fail(f"invalid Skill frontmatter for {name}")
+
+    downloader = PLUGIN / "skills" / "downloader"
+    downloader_manifest = (downloader / "manifest.yaml").read_text(encoding="utf-8")
+    if not re.search(rf"(?m)^version:\s*{re.escape(version)}\s*$", downloader_manifest):
+        fail("Downloader manifest version does not match plugin version")
+    upstream_workflow = downloader / "references" / "upstream-workflow.md"
+    if not upstream_workflow.is_file():
+        fail("Downloader is missing the pinned upstream workflow reference")
+    workflow_hash = hashlib.sha256(upstream_workflow.read_bytes()).hexdigest()
+    if workflow_hash != UPSTREAM_DOWNLOADER_WORKFLOW_SHA256:
+        fail("Downloader upstream workflow reference differs from the pinned Nature Skill")
+    if "references/upstream-workflow.md" not in downloader_manifest:
+        fail("Downloader manifest does not route operational tasks to the upstream workflow")
 
 
 def validate_profile() -> None:

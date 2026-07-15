@@ -3,27 +3,22 @@ name: downloader
 description: Download lawful open-access or institution-authorized research full text by reusing the user's Chrome session through the bundled Nature Downloader. Use after Finder has produced included papers, when downloading DOI/title lists, configuring a school library route, handling Nature Downloader status results, or preparing successful PDFs for Reader. Requires Node.js 22+, Python 3, Chrome remote debugging, and the external web-access-main CDP proxy.
 ---
 
-# Downloader
+# Downloader Router
 
-Use the bundled adaptation of `nature-downloader` as the only download backend. Read [UPSTREAM.md](UPSTREAM.md) when maintaining or syncing the implementation. Read [README.md](README.md) only when configuring school/library access or using the upstream workflows directly.
+Use the bundled adaptation of `nature-downloader` as the only download backend. Do not reconstruct its workflow from this Router, `README.md`, or model memory.
 
-Do not add a second downloader, a separate acquisition ledger, or another PDF identity/checksum layer. Keep Nature Downloader's own PDF signature, HTML-response, and size checks. Let Reader report files that later prove unreadable or anomalous.
+## Route Every Request
 
-## Preflight
+1. Read [manifest.yaml](manifest.yaml).
+2. For any download, school configuration, OA/institutional branch choice, batch operation, status interpretation, Challenge, or user-handoff task, read [upstream-workflow.md](references/upstream-workflow.md) in full before acting.
+3. Follow that pinned upstream workflow without rewriting its operational strategy, status semantics, Chrome/CDP behavior, or Challenge handling.
+4. Load only the approved local adapter needed for the request.
 
-Run from this Skill directory:
+Read [UPSTREAM.md](UPSTREAM.md) only when auditing or synchronizing the vendored implementation. `README.md` and `README_EN.md` are upstream overviews, not substitutes for the complete workflow reference.
 
-```bash
-node scripts/preflight.mjs
-```
+## Local Adapters
 
-Inspect Node.js 22+, Python 3, Chrome remote debugging, `web-access-main/scripts/check-deps.mjs`, and the default CDP proxy at `http://127.0.0.1:3456`. `web-access-main` is an upstream external runtime dependency and is not bundled here. Set `WEB_ACCESS_MAIN` to its root when it is installed outside the usual `.codex/skills`, `.agents/skills`, or `.claude/skills` locations.
-
-Treat preflight as an advisory visibility check. It is not called by the Finder adapter or upstream download CLI and does not change their execution semantics. A nonzero result on this development Mac is expected while the external runtime is absent and does not fail offline development acceptance. Before real Chrome validation, obtain and start `web-access-main` according to its own confirmed documentation. Do not invent its repository, version, license, or installation command, install it automatically, or change global Codex configuration.
-
-## Download Finder Includes
-
-Convert Finder's `02-paper-ledger.csv` and invoke the bundled Nature Downloader:
+For Finder output, run:
 
 ```bash
 python3 scripts/finder_adapter.py \
@@ -31,48 +26,25 @@ python3 scripts/finder_adapter.py \
   --out <download-output-dir>
 ```
 
-The adapter reads only `decision=include`, passes DOI records to `batch_download.mjs --dois`, and uses the upstream exact-title path for DOI-less records. Add `--open-access` to restrict DOI-less title lookup to the upstream OA title route. Add `--si` only when supporting information was requested.
-
-The output is the upstream PDF directory plus:
-
-```text
-download-mapping.csv
-```
-
-with exactly:
+The adapter reads only `decision=include`, calls the upstream DOI/title entry points, and writes `download-mapping.csv` with exactly:
 
 ```text
 record_id,doi,file_path,status
 ```
 
-Keep upstream status values unchanged. A missing Chrome/CDP session becomes `failed_after_retry` in the mapping rather than an adapter crash.
+Keep upstream status values unchanged. Use `--open-access` or `--si` only with the meaning defined by the upstream workflow.
 
-## Direct Nature Downloader Use
-
-Use the upstream CLI when Finder input is not involved:
+Run the advisory dependency visibility check when preparing a real Chrome session:
 
 ```bash
-node scripts/batch_download.mjs \
-  --dois "10.x/a,10.y/b" \
-  --out <download-output-dir>
-
-node scripts/batch_download.mjs \
-  --title "<exact title>" \
-  --open-access \
-  --out <download-output-dir>
+node scripts/preflight.mjs
 ```
 
-Use `scripts/configure_school.py` and [README.md](README.md) for authorized school/library setup. Reuse only the user's active, authorized Chrome session. Do not read or export cookies, passwords, tokens, Authorization headers, local storage, or browser profiles. Do not bypass paywalls.
+`web-access-main` is an upstream external dependency. It is not bundled, replaced, or reimplemented here. Preflight does not change upstream execution semantics and its absence does not fail offline development validation.
 
-Challenge handling and status transitions belong to the bundled Nature Downloader. Do not add another challenge state machine. Never ask for credentials; follow upstream user-handoff statuses when interaction is required.
+The local IEEE hook recognizes `10.1109/*`, normalizes an optional Article ID target, and filters PDF candidates from the upstream CDP-rendered page. It reuses upstream Chrome/CDP, authenticated fetch, PDF writing, status, and Challenge behavior. The IEEE route is fixture-verified only; do not claim that a real authorized IEEE download has passed.
 
-## IEEE Route
-
-Treat `10.1109/*` as IEEE. The local IEEE helper only identifies the route, normalizes an optional Article ID target, and filters `citation_pdf_url` or visible IEEE PDF candidates from the CDP-rendered page. It then uses the upstream authenticated fetch and PDF writer. Do not implement a separate Chrome/CDP stack or direct credential/session access.
-
-## Hand Off To Reader
-
-Prepare Reader with the Finder ledger and minimal mapping:
+For Reader handoff, run:
 
 ```bash
 python3 ../reader/scripts/reader.py prepare \
@@ -81,4 +53,11 @@ python3 ../reader/scripts/reader.py prepare \
   --output-dir <reader-output-dir>
 ```
 
-Reader consumes only mapping rows whose Nature Downloader status is successful and whose `file_path` is present. It performs its normal readability check when preparing or validating the reading workspace.
+Reader consumes only mapping rows whose upstream status denotes a successful PDF and whose `file_path` is present.
+
+## Boundaries
+
+- Do not add a second backend, legacy acquisition ledger, workflow-consent layer, or additional PDF identity/checksum validation.
+- Preserve upstream PDF/HTML/size checks, school configuration, OA and institutional paths, batch handling, statuses, and Challenge behavior.
+- Do not read or export cookies, passwords, tokens, Authorization headers, local storage, or browser profiles.
+- Do not bypass paywalls. Let Reader handle later readability or content anomalies.

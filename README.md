@@ -10,7 +10,7 @@ This repository is also a Codex marketplace. One installation provides five focu
 - `reader`: read available PDFs with a fixed evidence framework and build claim-linked paper comparisons.
 - `tracker`: maintain incremental literature state and generate weekly or monthly delta reports.
 
-`writing-assistant` remains outside v0.4.0. The plugin never asks for credentials, exports browser secrets, or bypasses paywalls.
+`writing-assistant` remains outside v0.4.1. The plugin never asks for credentials, exports browser secrets, or bypasses paywalls.
 
 ## Install
 
