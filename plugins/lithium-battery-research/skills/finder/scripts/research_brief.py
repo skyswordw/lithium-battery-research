@@ -132,8 +132,12 @@ CONCEPT_DIMENSIONS = {
     "capacity-fade": "outcome",
     "resistance-growth": "outcome",
     "remaining-useful-life": "outcome",
+    "initial-coulombic-efficiency": "outcome",
+    "lifetime-impact": "outcome",
     "material-recovery": "outcome",
     "life-cycle-assessment": "outcome",
+    "economic-feasibility": "outcome",
+    "second-life-safety": "outcome",
     "abuse-test": "evidence_requirement",
 }
 
@@ -141,42 +145,18 @@ BROAD_CONCEPTS = {
     "thermal-management",
     "battery-heating",
     "state-estimation",
-    "thermal-runaway",
-    "thermal-runaway-propagation",
     "battery-aging",
     "battery-recycling",
 }
 
-TOPIC_QUESTION_ORDER = {
-    "materials-interfaces": (
-        "chemistry_material", "object_system", "operating_condition",
-        "outcome", "evidence_requirement", "exclusions",
-    ),
-    "thermal-management-heating": (
-        "object_system", "chemistry_material", "intervention_mechanism",
-        "outcome", "evidence_requirement", "exclusions", "operating_condition",
-    ),
-    "state-estimation-diagnostics": (
-        "object_system", "chemistry_material", "operating_condition",
-        "intervention_mechanism", "evidence_requirement", "exclusions",
-    ),
-    "safety-thermal-runaway": (
-        "object_system", "chemistry_material", "intervention_mechanism",
-        "evidence_requirement", "exclusions", "operating_condition",
-    ),
-    "aging-health": (
-        "chemistry_material", "operating_condition", "intervention_mechanism",
-        "outcome", "evidence_requirement", "object_system", "exclusions",
-    ),
-    "recycling-second-life": (
-        "chemistry_material", "intervention_mechanism", "outcome",
-        "evidence_requirement", "exclusions", "object_system",
-    ),
-    "battery-core": (
-        "object_system", "chemistry_material", "intervention_mechanism",
-        "outcome", "evidence_requirement", "exclusions",
-    ),
-}
+FALLBACK_QUESTION_ORDER = (
+    "object_system",
+    "chemistry_material",
+    "intervention_mechanism",
+    "outcome",
+    "evidence_requirement",
+    "exclusions",
+)
 
 BASE_QUESTION_SPECS = {
     "object_system": {
@@ -258,95 +238,24 @@ BASE_QUESTION_SPECS = {
     },
 }
 
-TOPIC_OPTIONS = {
-    "materials-interfaces": {
-        "intervention_mechanism": [
-            ("interface engineering", "Interface engineering"),
-            ("interfacial modification", "Interfacial modification"),
-            ("solid electrolyte interphase", "SEI formation or control"),
-        ],
-        "outcome": [
-            ("interfacial stability", "Interfacial stability"),
-            ("capacity retention", "Capacity retention"),
-            ("ionic conductivity", "Ionic conductivity"),
-        ],
-    },
-    "thermal-management-heating": {
-        "intervention_mechanism": [
-            ("internal heating", "Internal heating"),
-            ("external heating", "External heating"),
-            ("hybrid heating", "Hybrid heating"),
-        ],
-        "outcome": [
-            ("heating rate", "Heating rate"),
-            ("energy consumption", "Energy consumption"),
-            ("temperature uniformity", "Temperature uniformity"),
-        ],
-    },
-    "state-estimation-diagnostics": {
-        "intervention_mechanism": [
-            ("equivalent circuit model", "Equivalent-circuit methods"),
-            ("Kalman filter", "Kalman-filter methods"),
-            ("data-driven estimation", "Data-driven methods"),
-        ],
-        "outcome": [
-            ("state of charge", "State of charge"),
-            ("state of health", "State of health"),
-            ("remaining useful life", "Remaining useful life"),
-        ],
-    },
-    "safety-thermal-runaway": {
-        "intervention_mechanism": [
-            ("thermal runaway propagation", "Propagation characterization"),
-            ("propagation mitigation", "Propagation mitigation"),
-            ("thermal runaway early warning", "Detection or early warning"),
-        ],
-        "outcome": [
-            ("propagation time", "Propagation time"),
-            ("peak temperature", "Peak temperature"),
-            ("propagation prevention", "Propagation prevention"),
-        ],
-    },
-    "aging-health": {
-        "intervention_mechanism": [
-            ("calendar aging", "Calendar aging"),
-            ("cycle aging", "Cycle aging"),
-            ("accelerated aging", "Accelerated aging"),
-        ],
-        "outcome": [
-            ("capacity fade", "Capacity fade"),
-            ("resistance growth", "Resistance growth"),
-            ("remaining useful life", "Remaining useful life"),
-        ],
-    },
-    "recycling-second-life": {
-        "intervention_mechanism": [
-            ("direct recycling", "Direct recycling"),
-            ("hydrometallurgy", "Hydrometallurgy"),
-            ("pyrometallurgy", "Pyrometallurgy"),
-            ("second-life battery", "Second-life use"),
-        ],
-        "outcome": [
-            ("material recovery", "Material recovery"),
-            ("life cycle assessment", "Environmental performance"),
-            ("economic feasibility", "Economic feasibility"),
-            ("second-life performance", "Second-life performance"),
-        ],
-    },
-    "battery-core": {
-        "intervention_mechanism": [
-            ("materials and interfaces", "Materials and interfaces"),
-            ("thermal management", "Thermal management"),
-            ("battery state estimation", "State estimation and diagnostics"),
-            ("battery aging", "Aging and health"),
-            ("battery recycling", "Recycling or second life"),
-        ],
-        "outcome": [
-            ("performance", "Performance"),
-            ("safety", "Safety"),
-            ("lifetime", "Lifetime"),
-        ],
-    },
+ZH_PROMPTS = {
+    "object_system": "哪些研究对象或系统层级会改变本次纳入范围？",
+    "chemistry_material": "哪些化学体系或材料边界需要纳入？",
+    "operating_condition": "哪些运行条件需要作为检索或纳入边界？",
+    "intervention_mechanism": "本次需要覆盖哪些技术路线或作用机理？",
+    "outcome": "哪些结果指标会决定论文是否相关或优先？",
+    "evidence_requirement": "实验验证应当如何影响纳入和排序？",
+    "exclusions": "哪些相邻研究应从本次结果中排除？",
+}
+
+ZH_RISKS = {
+    "object_system": "混合材料、电芯、模组和电池包证据会改变召回范围与可比性。",
+    "chemistry_material": "化学体系和材料边界会改变术语、工况限制与证据可迁移性。",
+    "operating_condition": "不限定工况可能混入由不同应力条件产生的证据。",
+    "intervention_mechanism": "技术路线过宽会混入回答不同工程问题的相邻方法。",
+    "outcome": "结果指标不明确会保留技术相关但不能回答同一研究目标的论文。",
+    "evidence_requirement": "保留建模研究有助于技术覆盖，但不等同于实验验证。",
+    "exclusions": "未说明排除项会增加筛选噪声并改变最终纳入范围。",
 }
 
 
@@ -392,10 +301,10 @@ def _alias_in_text(alias: str, text: str) -> bool:
         return alias_normalized in text_normalized
     plural = r"(?:s|es)?" if alias_normalized[-1:].isalpha() else ""
     pattern = (
-        r"(?<![\w])"
+        r"(?<![A-Za-z0-9_])"
         + re.escape(alias_normalized).replace(r"\ ", r"[\s-]+")
         + plural
-        + r"(?![\w])"
+        + r"(?![A-Za-z0-9_])"
     )
     return re.search(pattern, text_normalized) is not None
 
@@ -514,20 +423,187 @@ def _concept_matches(question: str, packs: Sequence[Mapping[str, Any]]) -> list[
     return matches
 
 
-def _question_topic(selected_ids: Sequence[str]) -> str:
-    for pack_id in PACK_IDS[1:]:
-        if pack_id in selected_ids:
-            return pack_id
-    return "battery-core"
+def _contains_cjk(value: str) -> bool:
+    return re.search(r"[\u3400-\u9fff]", value) is not None
 
 
-def _topic_spec(dimension: str, topic: str) -> dict[str, Any]:
+def _display_alias(concept: Mapping[str, Any], *, chinese: bool) -> str:
+    aliases = []
+    seen: set[str] = set()
+    for raw in concept.get("aliases", []):
+        alias = _clean(raw)
+        if alias and alias.casefold() not in seen:
+            seen.add(alias.casefold())
+            aliases.append(alias)
+    if chinese:
+        return next((alias for alias in aliases if _contains_cjk(alias)), aliases[0])
+    return next((alias for alias in aliases if not _contains_cjk(alias)), aliases[0])
+
+
+def _pack_options(
+    dimension: str,
+    question: str,
+    packs: Sequence[Mapping[str, Any]],
+) -> list[tuple[str, str]]:
+    chinese = _contains_cjk(question)
+    concepts = _concepts(packs)
+    matches = _concept_matches(question, packs)
+    matched_ids = {concept["id"] for concept in matches}
+    candidate_ids: set[str] = set()
+    if dimension == "intervention_mechanism":
+        for concept in matches:
+            if CONCEPT_DIMENSIONS.get(concept["id"]) != dimension:
+                continue
+            candidate_ids.update(concept["hierarchy"]["narrower"])
+        if not candidate_ids:
+            candidate_ids.update(
+                concept["id"]
+                for concept in concepts
+                if CONCEPT_DIMENSIONS.get(concept["id"]) == dimension
+            )
+    elif dimension == "outcome":
+        candidate_ids.update(
+            concept["id"]
+            for concept in concepts
+            if CONCEPT_DIMENSIONS.get(concept["id"]) == dimension
+        )
+    choices = []
+    for concept in concepts:
+        if concept["id"] not in candidate_ids or concept["id"] in matched_ids:
+            continue
+        value = _display_alias(concept, chinese=False)
+        label = _display_alias(concept, chinese=chinese)
+        choices.append((value, label))
+    return choices
+
+
+def _localized_spec(
+    dimension: str,
+    question: str,
+    packs: Sequence[Mapping[str, Any]],
+) -> dict[str, Any] | None:
     spec = deepcopy(BASE_QUESTION_SPECS[dimension])
     if dimension in {"intervention_mechanism", "outcome"}:
-        options = TOPIC_OPTIONS.get(topic, TOPIC_OPTIONS["battery-core"])[dimension]
+        options = _pack_options(dimension, question, packs)
+        if not options:
+            return None
         spec["options"] = options
         spec["default"] = [value for value, _ in options]
+    if _contains_cjk(question):
+        spec["prompt"] = ZH_PROMPTS[dimension]
+        code, _ = spec["risk"]
+        spec["risk"] = (code, ZH_RISKS[dimension])
+        translated_labels = {
+            "electrode or interface": "电极或界面",
+            "battery cell": "电芯",
+            "battery module": "电池模组",
+            "battery pack": "电池包",
+            "lithium-ion battery": "锂离子电池，不限定具体化学体系",
+            "lithium iron phosphate battery": "磷酸铁锂",
+            "NMC battery": "镍锰钴三元体系",
+            "lithium-metal battery": "锂金属电池",
+            "solid-state battery": "固态锂电池",
+            "condition not restricted": "不额外限定运行条件",
+            "low temperature": "低温",
+            "elevated temperature": "高温",
+            "fast charging": "快充",
+            "dynamic load profile": "动态负载工况",
+            "storage": "存储",
+            "experimental validation required": "必须有实验验证",
+            "experimental validation preferred": "实验优先，同时保留建模研究",
+            "modeling and experimental evidence": "建模与实验同等保留",
+            "Review": "综述",
+            "Perspective": "观点与社论",
+            "Conference Paper": "会议论文",
+            "simulation only": "仅仿真研究",
+            "adjacent strategy only": "只有相邻策略、没有目标机理的研究",
+        }
+        spec["options"] = [
+            (value, translated_labels.get(value, label))
+            for value, label in spec["options"]
+        ]
     return spec
+
+
+def _declared_questions(
+    raw_questions: Any,
+    *,
+    dimensions: dict[str, list[str]],
+    sources: dict[str, str],
+) -> list[dict[str, Any]]:
+    if not isinstance(raw_questions, list):
+        raise ResearchBriefError("scope_questions must be an array")
+    if len(raw_questions) > 5:
+        raise ResearchBriefError("scope_questions must contain at most five questions")
+    questions: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in raw_questions:
+        if not isinstance(raw, Mapping):
+            raise ResearchBriefError("each scope question must be an object")
+        dimension = _clean(raw.get("dimension"))
+        if dimension not in DIMENSIONS or dimension in seen:
+            raise ResearchBriefError("scope question dimensions must be unique and supported")
+        seen.add(dimension)
+        if dimensions[dimension] and sources[dimension] in {
+            "user-supplied",
+            "question-derived",
+            "user-confirmed",
+        }:
+            raise ResearchBriefError(
+                f"scope question repeats a supplied boundary: {dimension}"
+            )
+        prompt = _clean(raw.get("prompt"))
+        selection_mode = _clean(raw.get("selection_mode")) or "multiple"
+        raw_options = raw.get("options")
+        if not prompt or selection_mode not in {"single", "multiple"}:
+            raise ResearchBriefError(f"{dimension}: invalid prompt or selection mode")
+        if not isinstance(raw_options, list) or not raw_options:
+            raise ResearchBriefError(f"{dimension}: options must be a non-empty array")
+        options: list[dict[str, str]] = []
+        for option in raw_options:
+            if not isinstance(option, Mapping):
+                raise ResearchBriefError(f"{dimension}: each option must be an object")
+            value = _clean(option.get("value"))
+            label = _clean(option.get("label"))
+            if not value or not label:
+                raise ResearchBriefError(f"{dimension}: option value and label are required")
+            options.append({"value": value, "label": label})
+        allowed = {option["value"] for option in options}
+        defaults = _unique(raw.get("default"))
+        if not defaults or any(value not in allowed for value in defaults):
+            raise ResearchBriefError(f"{dimension}: defaults must use declared options")
+        if selection_mode == "single" and len(defaults) != 1:
+            raise ResearchBriefError(f"{dimension}: single-select requires one default")
+        raw_risk = raw.get("risk")
+        if isinstance(raw_risk, Mapping):
+            risk = {
+                "code": _clean(raw_risk.get("code"))
+                or f"{dimension.replace('_', '-')}-open",
+                "message": _clean(raw_risk.get("message")),
+            }
+        else:
+            risk = {
+                "code": f"{dimension.replace('_', '-')}-open",
+                "message": _clean(raw_risk),
+            }
+        if not risk["message"]:
+            raise ResearchBriefError(f"{dimension}: risk message is required")
+        questions.append(
+            {
+                "id": dimension.replace("_", "-"),
+                "dimension": dimension,
+                "prompt": prompt,
+                "selection_mode": selection_mode,
+                "options": options,
+                "default": defaults,
+                "answer": [],
+                "status": "open",
+                "risk": risk,
+            }
+        )
+        dimensions[dimension] = defaults
+        sources[dimension] = "proposed-default"
+    return questions
 
 
 def _structured_dimensions(intake: Mapping[str, Any]) -> tuple[dict[str, list[str]], dict[str, str]]:
@@ -555,7 +631,8 @@ def _derive_dimensions(
     sources: dict[str, str],
 ) -> set[str]:
     broad_dimensions: set[str] = set()
-    for concept in _concept_matches(question, packs):
+    matches = _concept_matches(question, packs)
+    for concept in matches:
         dimension = CONCEPT_DIMENSIONS.get(concept["id"])
         if not dimension or sources[dimension] == "user-supplied":
             continue
@@ -564,11 +641,39 @@ def _derive_dimensions(
         sources[dimension] = "question-derived"
         if concept["id"] in BROAD_CONCEPTS:
             broad_dimensions.add(dimension)
+    for dimension in tuple(broad_dimensions):
+        if any(
+            CONCEPT_DIMENSIONS.get(concept["id"]) == dimension
+            and concept["id"] not in BROAD_CONCEPTS
+            for concept in matches
+        ):
+            broad_dimensions.discard(dimension)
     if sources["evidence_requirement"] == "unspecified":
-        if re.search(r"\b(?:experiment|experimental|bench test)\b|实验|台架", question, re.I):
+        has_experiment = bool(
+            re.search(r"\b(?:experiment|experimental|bench test)\b|实验|台架", question, re.I)
+        )
+        has_model = bool(
+            re.search(r"\b(?:modeling|modelling|simulation)\b|模型|建模|仿真", question, re.I)
+        )
+        experiment_preferred = bool(
+            re.search(
+                r"(?:experiment|experimental).{0,24}(?:prefer|priorit)|"
+                r"(?:prefer|priorit).{0,24}(?:experiment|experimental)|"
+                r"实验.{0,12}优先|优先.{0,12}实验",
+                question,
+                re.I,
+            )
+        )
+        if has_experiment and has_model and experiment_preferred:
+            dimensions["evidence_requirement"] = ["experimental validation preferred"]
+            sources["evidence_requirement"] = "question-derived"
+        elif has_experiment and has_model:
+            dimensions["evidence_requirement"] = ["modeling and experimental evidence"]
+            sources["evidence_requirement"] = "question-derived"
+        elif has_experiment:
             dimensions["evidence_requirement"] = ["experimental validation required"]
             sources["evidence_requirement"] = "question-derived"
-        elif re.search(r"\b(?:modeling|simulation)\b|模型|仿真", question, re.I):
+        elif has_model:
             dimensions["evidence_requirement"] = ["modeling and experimental evidence"]
             sources["evidence_requirement"] = "question-derived"
     if sources["exclusions"] == "unspecified":
@@ -601,6 +706,11 @@ def _derive_dimensions(
                 (r"\b(?:simulation|modeling)[ -]?only\b|仅仿真|纯仿真", "simulation only"),
                 (r"\bmaterial modification\b|材料改性", "material modification only"),
                 (r"\binsulation\b|保温", "insulation only"),
+                (
+                    r"\b(?:charging strategy|charge optimization)[ -]?only\b|"
+                    r"单纯.{0,12}(?:低温)?充电策略|仅.{0,12}(?:低温)?充电",
+                    "charging strategy only",
+                ),
             ):
                 if re.search(pattern, lowered):
                     exclusions.append(value)
@@ -623,18 +733,31 @@ def create_research_brief(
     packs, identities = load_selected_packs(question)
     dimensions, sources = _structured_dimensions(intake)
     broad_dimensions = _derive_dimensions(question, packs, dimensions, sources)
-    selected_ids = [identity["pack_id"] for identity in identities]
-    topic = _question_topic(selected_ids)
-    question_order = TOPIC_QUESTION_ORDER[topic]
-    questions: list[dict[str, Any]] = []
+    questions: list[dict[str, Any]]
     risks: list[dict[str, str]] = []
-    if mode != "import":
-        for dimension in question_order:
+    if "scope_questions" in intake:
+        questions = _declared_questions(
+            intake.get("scope_questions"),
+            dimensions=dimensions,
+            sources=sources,
+        )
+        risks = [deepcopy(item["risk"]) for item in questions]
+    else:
+        questions = []
+    if mode != "import" and "scope_questions" not in intake:
+        for dimension in FALLBACK_QUESTION_ORDER:
             if sources[dimension] in {"user-supplied", "user-confirmed"}:
                 continue
             if dimensions[dimension] and dimension not in broad_dimensions:
                 continue
-            spec = _topic_spec(dimension, topic)
+            if (
+                dimension == "intervention_mechanism"
+                and dimension not in broad_dimensions
+            ):
+                continue
+            spec = _localized_spec(dimension, question, packs)
+            if spec is None:
+                continue
             risk = {"code": spec["risk"][0], "message": spec["risk"][1]}
             question_item = {
                 "id": dimension.replace("_", "-"),
@@ -658,7 +781,11 @@ def create_research_brief(
                 break
     assumptions = _unique(intake.get("assumptions"))
     if questions:
-        assumptions.append("Scientific boundary defaults are provisional until accepted or revised.")
+        assumptions.append(
+            "科研边界默认值在接受或修改前均为暂定。"
+            if _contains_cjk(question)
+            else "Scientific boundary defaults are provisional until accepted or revised."
+        )
     brief = {
         "brief_version": BRIEF_VERSION,
         "status": "draft" if questions else "ready",
@@ -940,7 +1067,11 @@ def resolve_concept_groups(
     ):
         values = [
             value for value in brief["dimensions"][dimension]
-            if value not in {"condition not restricted"}
+            if value not in {
+                "condition not restricted",
+                "outcome not restricted",
+                "intervention not restricted",
+            }
         ]
         terms = _unique(
             alias

@@ -143,8 +143,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual("2026-12-31", result["date_range"]["to"])
         self.assertIn("2026-07-14", result["date_range"]["interpretation"])
         self.assertEqual(100, result["execution_plan"]["record_limit"])
-        self.assertEqual("long", result["execution_plan"]["duration_class"])
-        self.assertGreater(result["execution_plan"]["request_limit"], 30)
+        self.assertEqual("medium", result["execution_plan"]["duration_class"])
+        self.assertEqual(12, result["execution_plan"]["request_limit"])
         self.assertEqual([], result["execution_plan"]["authorized_stages"])
 
     def test_precise_low_temperature_scope_does_not_pad_questions(self):
@@ -203,8 +203,6 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(
             {
                 "object-system",
-                "intervention-mechanism",
-                "outcome",
                 "evidence-requirement",
                 "exclusions",
             },
@@ -214,8 +212,6 @@ class ProtocolTests(unittest.TestCase):
             draft,
             {
                 "object-system": ["battery pack"],
-                "intervention-mechanism": ["thermal management", "battery state estimation"],
-                "outcome": ["performance", "lifetime"],
                 "evidence-requirement": ["experimental validation preferred"],
                 "exclusions": ["Review", "Perspective", "Conference Paper"],
             },
@@ -227,12 +223,12 @@ class ProtocolTests(unittest.TestCase):
         }
         self.assertIn("lithium-ion battery", groups["chemistry-material"])
         self.assertIn("battery pack", groups["object-system"])
-        self.assertIn("thermal management", groups["intervention-mechanism"])
-        self.assertIn("battery state estimation", groups["intervention-mechanism"])
-        self.assertIn("performance", groups["scope-priorities"])
+        self.assertIn(
+            "experimental validation preferred", groups["scope-priorities"]
+        )
         compiled = " ".join(revised["compiled_queries"])
         self.assertIn('"lithium-ion battery"', compiled)
-        self.assertIn('"thermal management"', compiled)
+        self.assertIn('"battery pack"', compiled)
         self.assertNotEqual(draft["compiled_queries"], revised["compiled_queries"])
         self.assertLessEqual(len(revised["compiled_queries"]), 2)
 

@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
-EXPECTED_VERSION = "0.4.5"
+EXPECTED_VERSION = "0.4.6"
 UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
 UPSTREAM_READER_COMMIT = "3f03388dc4c183ec0acc92176fcbf3f9b504041e"
 UPSTREAM_READER_HASH_MANIFEST_SHA256 = "fadd4f779d548c0503f0671d0c9671b5b9f2ec6f100fcf379691c0161db60e28"

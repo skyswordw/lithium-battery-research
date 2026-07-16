@@ -29,7 +29,7 @@
     },
     {
       "id": "second-life",
-      "aliases": ["second-life battery", "battery second life", "second use", "梯次利用", "二次利用"],
+      "aliases": ["second-life battery", "second-life", "battery second life", "second use", "梯次利用", "二次利用"],
       "hierarchy": {"broader": ["end-of-life-management"], "narrower": ["stationary-second-life"]},
       "ambiguity_notes": ["Second life is reuse or repurposing and should not be conflated with material recycling."]
     },
@@ -50,6 +50,18 @@
       "aliases": ["life cycle assessment", "life-cycle assessment", "LCA", "生命周期评价"],
       "hierarchy": {"broader": ["sustainability-outcome"], "narrower": ["carbon-footprint", "energy-demand"]},
       "ambiguity_notes": ["LCA results depend on functional unit, allocation, geography, and system boundary."]
+    },
+    {
+      "id": "economic-feasibility",
+      "aliases": ["economic feasibility", "techno-economic assessment", "economics", "经济性", "经济可行性", "技术经济性"],
+      "hierarchy": {"broader": ["second-life-outcome"], "narrower": []},
+      "ambiguity_notes": ["Economic results depend on system boundary, prices, lifetime assumptions, and the counterfactual."]
+    },
+    {
+      "id": "second-life-safety",
+      "aliases": ["second-life safety", "safety assessment", "梯次利用安全", "安全评估"],
+      "hierarchy": {"broader": ["second-life-outcome"], "narrower": []},
+      "ambiguity_notes": ["Safety assessment should identify the retired-battery screening criteria and intended second-life duty."]
     }
   ]
 }

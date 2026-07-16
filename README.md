@@ -8,11 +8,11 @@ This repository is also a Codex marketplace. One installation provides five focu
 
 - `finder`: clarify ambiguous research boundaries, choose source coverage and journal range, run reproducible quick, enhanced, or systematic searches, check seed recall, and create a versioned paper list.
 - `citation`: map manuscript claims to metadata-grounded citation candidates and export RIS, EndNote, or Zotero RDF.
-- `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and quick manual handoff for strict publishers.
+- `downloader`: adapt Nature Downloader to Finder include records, lawful OA access, the user's authorized Chrome/CDP session, school configuration, and quick manual handoff when automation is unsuitable.
 - `reader`: combine Nature Reader source mapping and full-paper views with lithium-battery conditions, evidence maturity, and comparison gates.
 - `tracker`: provide a researcher-facing literature radar over deterministic incremental state and source-failure-aware updates.
 
-`writing-assistant` remains outside v0.4.5. The plugin never asks Codex to retain credentials, export browser secrets, or bypass paywalls.
+`writing-assistant` remains outside v0.4.6. The plugin never asks Codex to retain institutional credentials, export browser secrets, or bypass paywalls.
 
 ## Install
 

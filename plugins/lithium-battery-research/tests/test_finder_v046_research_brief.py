@@ -217,8 +217,116 @@ class ResearchBriefDomainTests(unittest.TestCase):
         )
         self.assertEqual(set(), question_ids(document))
 
+    def test_router_declared_questions_replace_topic_templates(self) -> None:
+        document = self.plan(
+            "硅负极 SEI 形成对首次库仑效率有什么影响？",
+            dimensions={
+                "object_system": ["硅负极"],
+                "chemistry_material": ["硅负极", "SEI"],
+                "outcome": ["首次库仑效率"],
+            },
+            scope_questions=[
+                {
+                    "dimension": "evidence_requirement",
+                    "prompt": "是否只纳入带有电化学实验验证的研究？",
+                    "selection_mode": "single",
+                    "options": [
+                        {
+                            "value": "experimental validation required",
+                            "label": "只纳入有实验验证的研究",
+                        },
+                        {
+                            "value": "experimental validation preferred",
+                            "label": "实验优先，同时保留机理建模",
+                        },
+                    ],
+                    "default": ["experimental validation preferred"],
+                    "risk": "设为硬性实验门槛可能遗漏有价值的界面机理模型。",
+                }
+            ],
+        )
+        brief = protocol.research_brief_from_protocol(document)
+        self.assertEqual(
+            ["evidence-requirement"],
+            [item["id"] for item in brief["questions"]],
+        )
+        self.assertEqual(
+            "是否只纳入带有电化学实验验证的研究？",
+            brief["questions"][0]["prompt"],
+        )
+        self.assertNotIn("operating-condition", question_ids(document))
+        self.assertNotIn("exclusions", question_ids(document))
+
+    def test_declared_question_cannot_repeat_supplied_boundary(self) -> None:
+        with self.assertRaisesRegex(
+            protocol.ProtocolError, "repeats a supplied boundary"
+        ):
+            self.plan(
+                "Pack-level low-temperature battery heating",
+                dimensions={"object_system": ["battery pack"]},
+                scope_questions=[
+                    {
+                        "dimension": "object_system",
+                        "prompt": "Which system level?",
+                        "selection_mode": "single",
+                        "options": [{"value": "battery pack", "label": "Pack"}],
+                        "default": ["battery pack"],
+                        "risk": "The system level changes inclusion.",
+                    }
+                ],
+            )
+
+    def test_chinese_mixed_acronyms_select_state_estimation_pack(self) -> None:
+        document = self.plan("比较锂离子电池SOC和SOH联合估计方法。")
+        self.assertEqual(
+            ["battery-core", "state-estimation-diagnostics"],
+            pack_ids(document),
+        )
+        self.assertNotIn("outcome", question_ids(document))
+
+    def test_model_and_experiment_with_experiment_priority_is_not_hard_required(self) -> None:
+        document = self.plan(
+            "实验与建模都可以，但优先展示有电池包实验验证的内部加热研究。"
+        )
+        brief = protocol.research_brief_from_protocol(document)
+        self.assertEqual(
+            ["experimental validation preferred"],
+            brief["dimensions"]["evidence_requirement"],
+        )
+
 
 class TerminologyContractTests(unittest.TestCase):
+    def test_material_scope_uses_a_researcher_accurate_heading(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="finder-v046-material-plan-") as directory:
+            intake = Path(directory) / "intake.json"
+            output = Path(directory) / "output"
+            write_json(
+                intake,
+                {
+                    "research_question": "硅负极界面膜如何影响首次库仑效率？",
+                    "reference_date": "2026-07-16",
+                    "dimensions": {
+                        "object_system": ["硅负极"],
+                        "chemistry_material": ["硅基负极", "界面膜"],
+                        "outcome": ["首次库仑效率"],
+                    },
+                    "scope_questions": [],
+                },
+            )
+            result = run_cli(
+                "plan",
+                "--intake",
+                str(intake),
+                "--output-dir",
+                str(output),
+            )
+            self.assertEqual(0, result.returncode, result.stderr)
+            visible = (output / "01-search-plan.md").read_text(encoding="utf-8")
+            self.assertIn("化学体系与材料：", visible)
+            self.assertIn("硅基负极", visible)
+            self.assertIn("界面膜", visible)
+            self.assertNotIn("电池化学体系：硅基负极", visible)
+
     def test_packs_are_data_only_and_independently_valid(self) -> None:
         forbidden = {
             "question",

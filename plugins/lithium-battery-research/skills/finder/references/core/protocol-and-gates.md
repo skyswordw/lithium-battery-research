@@ -2,9 +2,9 @@
 
 ## Researcher-Facing Plan
 
-Before retrieval, turn the request into a non-executable Research Brief 1.0 and a draft 检索方案. The brief may cover only object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Select a question only when the missing dimension can change retrieval or inclusion, never re-ask a supplied fact, and stop at five questions.
+Before retrieval, turn the request into a non-executable Research Brief 1.0 and a draft 检索方案. The brief may cover only object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. The Router supplies stated dimensions and dynamically composed `scope_questions`; the script validates them. Select a question only when the missing dimension can change retrieval or inclusion, use the researcher's language, never re-ask a supplied fact, and stop at five questions.
 
-The researcher-facing plan shows only the original question and boundary-changing scope, assumptions and risks, exact dates, journal scope, source coverage, and estimated cost. Do not show concept groups, compiled queries, protocol or pack identities, hashes, internal paths, or source-tier shorthand. After confirmation, call it the 已确认的检索范围.
+The researcher-facing plan shows only the original question and boundary-changing scope, assumptions and risks, exact dates, journal scope, source coverage, and estimated cost. Do not show concept groups, compiled queries, protocol or pack identities, hashes, internal paths, or source-tier shorthand. Never mention or link the saved plan file, output directory, or another local path during scope confirmation; render the useful plan content directly. After confirmation, call it the 已确认的检索范围.
 
 ## Internal Compatibility
 

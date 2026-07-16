@@ -263,8 +263,10 @@ class FinderV042PromptAndPresentationTests(unittest.TestCase):
                 (output / name).read_text(encoding="utf-8")
                 for name in ("00-intake.md", "01-search-plan.md")
             )
-            for term in ("core-evidence", "core-engineering", "enhanced"):
+            for term in ("聚焦核心证据", "核心与工程重点期刊范围", "增强检索"):
                 self.assertIn(term, visible)
+            for internal_term in ("core-evidence", "core-engineering"):
+                self.assertNotIn(internal_term, visible)
             self.assertNotIn("台账", visible)
 
     def test_quick_plan_displays_source_roles_and_non_systematic_coverage(self) -> None:
@@ -558,9 +560,9 @@ class FinderV042DeterminismAndPublicationTests(unittest.TestCase):
         )
 
         plugin = load_json(PLUGIN_MANIFEST)
-        self.assertEqual("0.4.5", plugin.get("version"))
+        self.assertEqual("0.4.6", plugin.get("version"))
         finder_manifest = FINDER_MANIFEST.read_text(encoding="utf-8")
-        self.assertRegex(finder_manifest, r"(?m)^version:\s*0\.4\.5\s*$")
+        self.assertRegex(finder_manifest, r"(?m)^version:\s*0\.4\.6\s*$")
 
     def test_public_finder_files_have_no_client_or_secret_leaks(self) -> None:
         paths = [

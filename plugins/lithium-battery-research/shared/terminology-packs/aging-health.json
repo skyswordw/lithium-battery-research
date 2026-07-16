@@ -44,6 +44,12 @@
       "aliases": ["accelerated aging", "accelerated ageing", "加速老化"],
       "hierarchy": {"broader": ["aging-method"], "narrower": []},
       "ambiguity_notes": ["Acceleration can change degradation mechanisms and is not automatically field-representative."]
+    },
+    {
+      "id": "lifetime-impact",
+      "aliases": ["lifetime impact", "life impact", "寿命影响", "对寿命的影响"],
+      "hierarchy": {"broader": ["health-outcome"], "narrower": []},
+      "ambiguity_notes": ["Lifetime impact requires a stated aging endpoint, duty cycle, and comparison baseline."]
     }
   ]
 }

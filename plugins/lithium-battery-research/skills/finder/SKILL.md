@@ -11,9 +11,9 @@ Use Finder as the lithium-battery research workflow layer built on general schol
 
 1. Read [manifest.yaml](manifest.yaml).
 2. Read every file under `always_load` in the manifest.
-3. Detect one or more workflow values and state them in one short line.
+3. Detect one or more workflow values and state them in one short researcher-facing line. Translate internal values into natural language such as "快速摸底"; never emit raw workflow or state values such as `quick-search`, `systematic-search`, `draft`, or `needs-review`.
 4. Read only the matching workflow fragments.
-5. Map supplied scientific facts into Research Brief 1.0 dimensions. Ask only about missing dimensions that can change retrieval or inclusion, never repeat a supplied fact, and never ask more than five questions.
+5. Draft the scientific scope in the researcher's language. Map supplied facts into Research Brief 1.0 dimensions and declare `scope_questions` only for missing boundaries that can change retrieval or inclusion. Compose question wording, options, and defaults from the actual research question; do not select a fixed topic template. Never repeat a supplied fact and never ask more than five questions.
 6. Follow the loaded workflow and use on-demand references only when required.
 
 Workflow values:
@@ -23,6 +23,8 @@ Workflow values:
 - `import-and-screen`: screen CSV, TSV, RIS, BibTeX, WoS, or Scopus exports.
 - `recall-and-gap-check`: test seed recall and expand queries or citations to explain gaps.
 - `journal-range-review`: independently inspect or revise the journal priority range; this optional workflow never blocks an ordinary quick search.
+
+Default a new “find / understand / map this topic” request to `quick-search`. Use `systematic-search` only when the researcher explicitly requests a systematic, reproducible, comprehensive, or database-import-backed search. A broad topic, doctoral context, engineering review, or request to compare methods is not by itself authorization to upgrade the workflow or cost.
 
 Combined requests may declare more than one Finder workflow, but Finder authorizes only Finder. Resume an interrupted run from its existing output directory and confirmed search scope; never silently replace that scope for the same run.
 
@@ -41,9 +43,13 @@ python3 scripts/finder.py validate --output-dir <output-dir> [--completion]
 python3 scripts/finder.py handoff --output-dir <output-dir> --stages reader,citation,downloader
 ```
 
-`plan` must stop at a draft and make no network request. For a new task, it creates and validates a non-executable Research Brief 1.0, selects only relevant bundled terminology packs, and resolves the brief into deterministic concept groups. The seven possible scientific dimensions are object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Terminology packs supply aliases, hierarchy, and ambiguity notes only; they do not supply questions, defaults, or template fields.
+For every new search request, run `finder.py plan` before replying with the scope draft, even when the user asks only to clarify the topic. Do not substitute an unpersisted prose-only draft. `plan` must stop at a draft and make no network request. Before calling it, prepare `dimensions` from facts already stated by the researcher and a `scope_questions` array for genuinely open boundaries. Each declared question contains one of the seven dimensions, a concise prompt, single/multiple selection, researcher-readable options, a proposed default, and one concrete risk. Use the same language as the researcher. An empty `scope_questions` array means the scientific request is already specific enough.
 
-Present only the boundary-changing scientific scope, assumptions and risks, exact dates, journal range, source coverage, and expected cost. Do not expose implementation files, protocol or pack identities, hashes, compiled queries, source-tier shorthand, or internal paths. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires a resolved scope and explicit confirmation.
+The script validates the non-executable Research Brief 1.0, selects only relevant bundled terminology packs, and resolves the brief into deterministic concept groups. The seven possible scientific dimensions are object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Terminology packs supply aliases, hierarchy, and ambiguity notes only; they never decide which dimension to ask, the question wording, defaults, or template fields. When a plain intake omits `scope_questions`, the script provides only a conservative fallback; do not treat that fallback as the preferred researcher interaction.
+
+Present only the boundary-changing scientific scope, assumptions and risks, exact dates, journal range, source coverage, and expected cost. Reproduce the plan's record limit, request-unit limit, and researcher-readable duration class in every final scope draft, including fully specified requests. Do not expose implementation files, protocol or pack identities, hashes, compiled queries, raw workflow/state values, source-tier shorthand, or internal paths. During scope confirmation, never mention or link the saved draft file, output directory, or any local path; show the relevant draft content directly in the response. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires a resolved scope and explicit confirmation.
+
+End the draft response with two direct choices: “按当前默认范围快速摸底” and “先调整研究范围”. Mention journal-range review as optional context, but do not make it a third decision the researcher must resolve before an ordinary quick search.
 
 After Finder completes, report the number of included papers and papers to confirm, leading exclusion reasons, source failures or omissions, coverage level, journal-range preset, and stopping reason. Offer five independent next actions: expand sources or add seeds, narrow the evidence set, acquire full text, begin structured reading, or add citations to an existing manuscript. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a summary.
 

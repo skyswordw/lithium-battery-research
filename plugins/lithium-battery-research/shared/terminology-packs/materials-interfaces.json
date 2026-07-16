@@ -50,6 +50,12 @@
       "aliases": ["interface engineering", "interfacial modification", "界面工程", "界面改性"],
       "hierarchy": {"broader": ["materials-intervention"], "narrower": ["coating", "artificial-interphase"]},
       "ambiguity_notes": ["Interface engineering covers chemically and mechanically distinct interventions."]
+    },
+    {
+      "id": "initial-coulombic-efficiency",
+      "aliases": ["initial coulombic efficiency", "first-cycle coulombic efficiency", "ICE", "首次库仑效率", "首圈库仑效率"],
+      "hierarchy": {"broader": ["electrochemical-performance"], "narrower": []},
+      "ambiguity_notes": ["Initial coulombic efficiency depends on formation conditions and the stated charge-discharge convention."]
     }
   ]
 }

@@ -378,6 +378,71 @@ class FinderTests(unittest.TestCase):
         self.assertEqual(0, status["unique_additions"])
         self.assertFalse(status["fallback_used"])
 
+    def test_crossref_metadata_verification_respects_unique_doi_cap(self):
+        openalex = {
+            "results": [
+                {
+                    "id": f"https://openalex.org/W{index}",
+                    "title": f"Battery heating article {index}",
+                    "doi": f"https://doi.org/10.1234/capped-{index}",
+                    "type": "article",
+                    "primary_location": {
+                        "source": {
+                            "display_name": "Journal of Battery Research",
+                            "issn": ["1234-5678"],
+                        }
+                    },
+                }
+                for index in range(4)
+            ]
+        }
+        crossref_calls = []
+
+        def fake_get(url, headers):
+            if "openalex.org" in url:
+                payload = openalex
+            else:
+                crossref_calls.append(url)
+                doi = urllib.parse.unquote(url.rsplit("/", 1)[-1])
+                payload = {
+                    "message": {
+                        "DOI": doi,
+                        "title": [f"Verified {doi}"],
+                        "container-title": ["Journal of Battery Research"],
+                        "ISSN": ["1234-5678"],
+                        "type": "journal-article",
+                    }
+                }
+            return (
+                200,
+                {"content-type": "application/json"},
+                json.dumps(payload).encode(),
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"],
+                limit=4,
+                per_page=4,
+                max_pages=1,
+                pool=self.pool,
+                strict_only=False,
+                http_get=fake_get,
+                checkpoint_root=Path(directory),
+                source_report=report,
+                crossref_verification_limit=2,
+            )
+
+        self.assertEqual(4, len(records))
+        self.assertFalse(errors)
+        self.assertEqual(2, len(crossref_calls))
+        status = next(
+            item for item in report.records() if item["source"] == "Crossref"
+        )
+        self.assertEqual(2, status["hits"])
+        self.assertEqual(0, status["unique_additions"])
+
     def test_source_runtime_policy_limits_preflight_to_enabled_always_sources(self):
         protocol = {
             "protocol_version": finder.search_protocol.PROTOCOL_VERSION,

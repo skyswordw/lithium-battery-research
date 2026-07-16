@@ -13,7 +13,9 @@ Use one or two primary routes per search:
 7. safety: internal short circuit, thermal runaway, detection, propagation, mitigation;
 8. aging and lifetime: mechanisms, accelerated tests, prediction, uncertainty, second life.
 
-For new tasks, first map supplied facts into Research Brief 1.0 dimensions: object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Load battery core plus only the terminology packs implicated by the request. Resolve the validated brief into `required`, `optional`, and `exclude` concept groups. Terms within a group use OR; required groups use AND; optional groups produce expansion queries; exclusions are applied during metadata screening. Concept groups remain internal and are recorded in execution artifacts, not the researcher-facing plan.
+For new tasks, first map supplied facts into Research Brief 1.0 dimensions: object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Then compose `scope_questions` dynamically from the actual request. Ask only when an unresolved dimension can alter retrieval or inclusion; use the researcher's language and give concrete choices plus a proposed default and risk. Do not reuse a topic template or ask again about facts already present in the request.
+
+Load battery core plus only the terminology packs implicated by the request. These packs are vocabulary aids, not questionnaires: use aliases, hierarchy, and ambiguity notes to understand and expand terms, never to decide automatically which scientific boundary matters. Resolve the validated brief into `required`, `optional`, and `exclude` concept groups. Terms within a group use OR; required groups use AND; optional groups produce expansion queries; exclusions are applied during metadata screening. Concept groups remain internal and are recorded in execution artifacts, not the researcher-facing plan.
 
 ## Search Modes
 

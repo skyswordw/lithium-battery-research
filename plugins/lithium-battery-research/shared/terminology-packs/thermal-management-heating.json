@@ -41,7 +41,7 @@
     },
     {
       "id": "heating-rate",
-      "aliases": ["heating rate", "temperature rise rate", "升温速率"],
+      "aliases": ["heating rate", "temperature rise rate", "升温速率", "升温速度"],
       "hierarchy": {"broader": ["thermal-performance"], "narrower": []},
       "ambiguity_notes": ["Heating rate depends on the stated temperature interval and measurement location."]
     },

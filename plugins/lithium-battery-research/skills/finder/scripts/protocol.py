@@ -732,17 +732,37 @@ def _relative_date_range(
     if relative and years.get("from") is None and years.get("to") is None:
         years = {"from": reference.year - 4, "to": reference.year}
         assumptions.append(
-            f"Interpreted five years as calendar years {reference.year - 4}-{reference.year}."
+            (
+                f"将“近五年”解释为 {reference.year - 4}-{reference.year} "
+                "五个自然年。"
+            )
+            if re.search(r"[\u3400-\u9fff]", question)
+            else (
+                f"Interpreted five years as calendar years "
+                f"{reference.year - 4}-{reference.year}."
+            )
         )
     start_year = years.get("from")
     end_year = years.get("to")
     start = f"{start_year:04d}-01-01" if isinstance(start_year, int) else None
     end = f"{end_year:04d}-12-31" if isinstance(end_year, int) else None
-    interpretation = "No date boundary specified."
+    chinese = re.search(r"[\u3400-\u9fff]", question) is not None
+    interpretation = "未限定日期范围。" if chinese else "No date boundary specified."
     if start and end:
-        interpretation = f"Calendar-year range {start_year}-{end_year}."
+        interpretation = (
+            f"按自然年使用 {start_year}-{end_year}。"
+            if chinese
+            else f"Calendar-year range {start_year}-{end_year}."
+        )
         if end_year == reference.year:
-            interpretation += f" The current year includes records available through {reference.isoformat()}."
+            interpretation += (
+                f" 当前年度只覆盖截至 {reference.isoformat()} 可获得的记录。"
+                if chinese
+                else (
+                    " The current year includes records available through "
+                    f"{reference.isoformat()}."
+                )
+            )
     return (
         {
             "from": start,
@@ -977,7 +997,7 @@ def _execution_plan_v12(
         and role.get("availability_hint", "enabled") == "enabled"
     }
     if "crossref" in verification_sources:
-        request_limit += query_count * int(protocol_fields.get("pagination", {}).get("limit", 0))
+        request_limit += metadata_verification_limit(protocol_fields)
     duration_class = "short" if request_limit <= 6 else "medium" if request_limit <= 30 else "long"
     if requested_stages or protocol_fields.get("workflow") == "recall-and-gap-check":
         duration_class = "long"
@@ -990,6 +1010,19 @@ def _execution_plan_v12(
         "requested_stages": ["finder", *requested_stages],
         "authorized_stages": [],
     }
+
+
+def metadata_verification_limit(protocol_fields: Mapping[str, Any]) -> int:
+    """Return the maximum unique DOI metadata checks for the source strategy."""
+
+    strategy = _clean_text(protocol_fields.get("source_strategy")).casefold()
+    cap = {
+        "quick": 10,
+        "enhanced": 30,
+        "systematic": 100,
+    }.get(strategy, 10)
+    record_limit = int(protocol_fields.get("pagination", {}).get("limit", 0))
+    return min(max(record_limit, 0), cap)
 
 
 def _execution_plan(
@@ -1226,6 +1259,29 @@ def normalize_intake(
         mode,
         resolved_policy=resolved_source_policy,
     )
+    if any(
+        role.get("source") == "Crossref"
+        and role.get("role") in {"metadata-verification", "verification"}
+        and role.get("availability_hint", "enabled") == "enabled"
+        for role in source_roles
+    ):
+        verification_limit = metadata_verification_limit(
+            {
+                "source_strategy": source_strategy,
+                "pagination": pagination,
+            }
+        )
+        assumptions.append(
+            (
+                f"本次检索最多抽样核验 {verification_limit} 个唯一 DOI；"
+                "这不是第二数据库查全。"
+            )
+            if re.search(r"[\u3400-\u9fff]", question)
+            else (
+                f"Metadata verification is capped at {verification_limit} "
+                "unique DOI records; this is not independent database recall."
+            )
+        )
     protocol_fields = {
         **field_values,
         "compiled_queries": compile_queries(concept_groups),

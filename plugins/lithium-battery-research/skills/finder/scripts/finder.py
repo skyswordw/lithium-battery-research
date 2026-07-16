@@ -742,7 +742,7 @@ def _crossref_journal_identity(journal: str, issn: str) -> Mapping[str, str] | N
         url,
         headers={
             "Accept": "application/json",
-            "User-Agent": "lithium-battery-research-finder/0.4.5",
+            "User-Agent": "lithium-battery-research-finder/0.4.6",
         },
     )
     try:
@@ -950,6 +950,7 @@ def search_records_paginated(
     use_crossref_verification: bool = True,
     use_crossref_fallback: bool = True,
     fallback_on_empty_discovery: bool = True,
+    crossref_verification_limit: int | None = None,
     from_year: int | None = None,
     to_year: int | None = None,
     protocol_id: str | None = None,
@@ -964,6 +965,7 @@ def search_records_paginated(
     openalex_source_records: list[dict[str, str]] = []
     crossref_discovery_records: list[dict[str, str]] = []
     semantic_source_records: list[dict[str, str]] = []
+    verified_crossref_dois: set[str] = set()
     crossref_fallback_used = False
     openalex_failures: list[dict[str, Any]] = []
     crossref_failures: list[dict[str, Any]] = []
@@ -1052,6 +1054,15 @@ def search_records_paginated(
             for record in openalex_query_records:
                 if not record["doi"]:
                     continue
+                doi = normalize_doi(record["doi"])
+                if doi in verified_crossref_dois:
+                    continue
+                if (
+                    crossref_verification_limit is not None
+                    and len(verified_crossref_dois) >= crossref_verification_limit
+                ):
+                    break
+                verified_crossref_dois.add(doi)
                 try:
                     url = "https://api.crossref.org/works/" + urllib.parse.quote(record["doi"], safe="")
                     payload = json_get(url, http_get)
@@ -1774,8 +1785,44 @@ def _answers_document(path: Path) -> dict[str, Any]:
 
 def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, Any]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
+    display_values = {
+        "orientation": "快速了解研究进展",
+        "core-evidence": "聚焦核心证据",
+        "engineering-review": "工程研究综述",
+        "institution-policy": "按自定义机构或项目规则",
+        "lithium-ion battery": "锂离子电池",
+        "lithium iron phosphate battery": "磷酸铁锂电池",
+        "NMC battery": "镍锰钴三元锂离子电池",
+        "battery cell": "电芯",
+        "battery module": "电池模组",
+        "battery pack": "电池包",
+        "low temperature": "低温",
+        "battery heating": "电池主动加热",
+        "experimental validation required": "必须有实验验证",
+        "experimental validation preferred": "实验优先，同时保留建模研究",
+        "modeling and experimental evidence": "建模与实验同等保留",
+        "experimental research": "实验研究",
+        "modeling research": "建模研究",
+        "Review": "综述",
+        "Perspective": "观点与社论",
+        "Conference Paper": "会议论文",
+        "adjacent strategy only": "仅相邻策略、没有目标机理的研究",
+        "charging strategy only": "仅优化充电策略的研究",
+        "insulation only": "仅保温措施",
+        "material modification only": "仅材料改性",
+        "quick": "快速摸底",
+        "enhanced": "增强检索",
+        "systematic": "系统检索",
+        "core-top": "核心重点期刊范围",
+        "core-engineering": "核心与工程重点期刊范围",
+        "broad-ranked": "默认重点期刊范围",
+        "custom": "项目自定义期刊范围",
+        "short": "较短",
+        "medium": "中等",
+        "long": "较长",
+    }
     field_labels = {
-        "battery_chemistries": "电池化学体系",
+        "battery_chemistries": "化学体系与材料",
         "materials": "材料与界面",
         "system_levels": "对象与系统层级",
         "operating_conditions": "运行条件",
@@ -1792,14 +1839,28 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         "## 科学边界",
         "",
         f"- 研究问题：{protocol_document['research_question']}",
-        f"- 研究目的：{protocol_document.get('research_purpose', '未指定')}",
+        f"- 研究目的：{display_values.get(protocol_document.get('research_purpose'), protocol_document.get('research_purpose', '未指定'))}",
     ]
+    scope = protocol_document.get("scope_review") or {}
+    questions = scope.get("questions") or []
+    option_labels = {
+        option["value"]: option["label"]
+        for question in questions
+        for option in question.get("options", [])
+        if isinstance(option, Mapping)
+        and normalize_space(option.get("value"))
+        and normalize_space(option.get("label"))
+    }
     for field, label in field_labels.items():
         values = protocol_document.get(field) or []
         if values:
-            plan.append(f"- {label}：{'; '.join(values)}")
-    scope = protocol_document.get("scope_review") or {}
-    questions = scope.get("questions") or []
+            plan.append(
+                f"- {label}："
+                + "；".join(
+                    option_labels.get(value, display_values.get(value, value))
+                    for value in values
+                )
+            )
     plan.extend(["", "## 待确认的边界", ""])
     if questions:
         for item in questions:
@@ -1873,10 +1934,10 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             "## 期刊范围与来源覆盖",
             "",
             f"- 期刊范围：{journal_scope.get('candidate_label', 'legacy configured profile')}",
-            f"- 期刊范围预设：{journal_scope.get('preset', protocol_document.get('journal_pool_mode', 'legacy'))}",
+            f"- 期刊范围预设：{display_values.get(journal_scope.get('preset'), journal_scope.get('preset', protocol_document.get('journal_pool_mode', 'legacy')))}",
             f"- 使用方式：{'仅影响排序' if journal_scope.get('filter_mode') == 'ranking-only' else '按已审核范围筛选'}",
             f"- 审核状态：{review_label}",
-            f"- 来源策略：{protocol_document.get('source_strategy', 'legacy')}",
+            f"- 来源策略：{display_values.get(protocol_document.get('source_strategy'), protocol_document.get('source_strategy', 'legacy'))}",
             f"- 主发现来源：{' / '.join(source_summary['discovery']) or '无'}",
             f"- 元数据核验与降级：{' / '.join(dict.fromkeys([*source_summary['metadata_verification'], *source_summary['fallback_discovery']])) or '无'}",
             f"- 未启用：{' / '.join(source_summary['not_enabled']) or '无'}",
@@ -1885,7 +1946,7 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             "",
             "## 预计成本",
             "",
-            f"- 耗时等级：{execution.get('duration_class', 'unknown')}",
+            f"- 耗时等级：{display_values.get(execution.get('duration_class'), execution.get('duration_class', 'unknown'))}",
             f"- 网络请求：最多 {execution.get('request_limit', 0)} 个请求单元",
             f"- 记录上限：{execution.get('record_limit', 0)}",
         ]
@@ -1907,7 +1968,7 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         "# Finder 研究边界",
         "",
         f"- 研究问题：{protocol_document['research_question']}",
-        f"- 研究目的：{protocol_document.get('research_purpose', '未指定')}",
+        f"- 研究目的：{display_values.get(protocol_document.get('research_purpose'), protocol_document.get('research_purpose', '未指定'))}",
         "",
         "详细边界、日期、来源覆盖、期刊范围与成本见检索方案。",
     ]
@@ -2350,7 +2411,7 @@ def write_reproducibility_artifacts(
         "journal_scope": dict(protocol_document.get("journal_scope") or {}),
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.4.5",
+        "code_version": "finder-v0.4.6",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),
@@ -2879,6 +2940,9 @@ def _execute_run(
                 use_crossref_verification=runtime_source_policy["crossref_verification"],
                 use_crossref_fallback=runtime_source_policy["crossref_fallback"],
                 fallback_on_empty_discovery=runtime_source_policy["fallback_on_empty_discovery"],
+                crossref_verification_limit=search_protocol.metadata_verification_limit(
+                    protocol_document
+                ),
                 from_year=args.from_year,
                 to_year=args.to_year,
                 protocol_id=protocol_document["protocol_id"],
