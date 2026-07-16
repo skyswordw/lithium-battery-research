@@ -271,7 +271,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
   </header>
   <section class="first-use" aria-label="首次使用建议">
     <div class="shell">
-      <strong>默认优先范围包含 51 本锂电池相关期刊</strong>
+      <strong>锂电研究默认重点期刊范围包含 51 本相关期刊</strong>
       <span class="subtle">这是通用、静态的起点，建议在用于项目检索前审阅。</span>
       <div class="choice-row" aria-label="首次使用选项">
         <button type="button" data-first-use="topic">按研究主题快速审阅</button>
@@ -318,10 +318,9 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     <form id="add-form" class="dialog-body">
       <h2>添加期刊</h2>
       <div class="form-grid">
-        <label>期刊名<input name="journal" type="text" required></label>
+        <label>期刊名<input name="journal" type="text"></label>
         <label>ISSN<input name="issn" type="text" placeholder="0000-0000"></label>
-        <label>优先级<input name="priority" type="text" value="custom"></label>
-        <label>来源<input name="origin" type="text" value="manual"></label>
+        <label>初始关注方式<select name="priority"><option value="default">普通关注</option><option value="preferred">优先关注</option></select></label>
         <label class="wide">主题标签<input name="topic_tags" type="text" placeholder="用分号分隔"></label>
       </div>
       <div class="dialog-actions"><button type="button" data-close="add-dialog">取消</button><button type="submit" class="primary">添加</button></div>
@@ -343,6 +342,15 @@ _PAGE_TEMPLATE = r'''<!doctype html>
   const decisionFields = ['journal', 'issn', 'decision', 'priority', 'reason'];
   const decisions = ['keep', 'prefer', 'remove', 'pending'];
   const labels = {keep: '保留', prefer: '优先关注', remove: '移出范围', pending: '待定'};
+  const priorityLabels = {default: '普通关注', preferred: '优先关注'};
+  const topicGroups = [
+    {value: 'materials', label: '材料', terms: ['material', 'nano', 'carbon', 'polymer', 'metal', '材料']},
+    {value: 'electrochemistry', label: '电化学', terms: ['electrochem', 'electrolyte', 'interface', 'separator', 'aging', '电化学']},
+    {value: 'thermal-management', label: '热管理', terms: ['thermal', 'heat-transfer', 'thermal-management', '热管理']},
+    {value: 'bms', label: 'BMS 与控制', terms: ['bms', 'control', 'state-estimation', 'diagnostic', 'prognostic', 'power-electronic', 'energy-management', 'ai-for-battery', '电池管理']},
+    {value: 'vehicle-engineering', label: '车辆工程', terms: ['vehicle', 'transportation', 'charging', '车辆']},
+    {value: 'general', label: '综合与前沿', terms: ['frontier', 'multidisciplinary', 'fundamental-chemistry', 'energy-letters', 'emerging-energy', '综合']},
+  ];
   const payload = JSON.parse(document.getElementById('journal-data').textContent);
   let rows = payload.rows.map(row => ({...row, reason: ''}));
   let visibleRows = rows.slice();
@@ -358,6 +366,31 @@ _PAGE_TEMPLATE = r'''<!doctype html>
 
   function splitTags(value) {
     return String(value || '').split(';').map(item => item.trim()).filter(Boolean);
+  }
+
+  function topicGroupValues(value) {
+    const normalized = splitTags(value).join(' ').toLocaleLowerCase();
+    const matched = topicGroups
+      .filter(group => group.terms.some(term => normalized.includes(term)))
+      .map(group => group.value);
+    return matched.length ? matched : ['general'];
+  }
+
+  function topicGroupLabels(value) {
+    const values = new Set(topicGroupValues(value));
+    return topicGroups.filter(group => values.has(group.value)).map(group => group.label);
+  }
+
+  function originLabel(value) {
+    const normalized = String(value || '').toLocaleLowerCase();
+    if (normalized.startsWith('bundled') || normalized === 'default') return '内置默认范围';
+    if (normalized === 'project') return '项目新增';
+    if (normalized.includes('import')) return '导入名单';
+    return normalized ? '用户提供' : '未标注';
+  }
+
+  function priorityLabel(value) {
+    return priorityLabels[String(value || '').toLocaleLowerCase()] || '普通关注';
   }
 
   function identity(row) {
@@ -376,10 +409,10 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     window.setTimeout(() => { toast.hidden = true; }, 2600);
   }
 
-  function option(select, value) {
+  function option(select, value, label = value) {
     const node = document.createElement('option');
     node.value = value;
-    node.textContent = value;
+    node.textContent = label;
     select.appendChild(node);
   }
 
@@ -388,8 +421,11 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     const selectedOrigin = filters.origin.value;
     filters.topic.replaceChildren(new Option('全部主题', ''));
     filters.origin.replaceChildren(new Option('全部来源', ''));
-    [...new Set(rows.flatMap(row => splitTags(row.topic_tags)))].sort().forEach(value => option(filters.topic, value));
-    [...new Set(rows.map(row => row.origin).filter(Boolean))].sort().forEach(value => option(filters.origin, value));
+    const availableTopics = new Set(rows.flatMap(row => topicGroupValues(row.topic_tags)));
+    topicGroups.filter(group => availableTopics.has(group.value)).forEach(group => option(filters.topic, group.value, group.label));
+    [...new Set(rows.map(row => row.origin).filter(Boolean))]
+      .sort()
+      .forEach(value => option(filters.origin, value, originLabel(value)));
     filters.topic.value = selectedTopic;
     filters.origin.value = selectedOrigin;
   }
@@ -426,9 +462,9 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     tr.appendChild(selectionCell);
     appendText(tr, 'td', row.journal, 'journal-name');
     appendText(tr, 'td', row.issn || '—');
-    appendText(tr, 'td', row.priority || '—');
-    appendText(tr, 'td', splitTags(row.topic_tags).join(' · ') || '—');
-    appendText(tr, 'td', row.origin || '—');
+    appendText(tr, 'td', priorityLabel(row.priority));
+    appendText(tr, 'td', topicGroupLabels(row.topic_tags).join(' · '));
+    appendText(tr, 'td', originLabel(row.origin));
     appendText(tr, 'td', row.active === 'true' ? '启用' : '停用');
     const decisionCell = document.createElement('td');
     const segments = document.createElement('div');
@@ -472,7 +508,7 @@ _PAGE_TEMPLATE = r'''<!doctype html>
     const needle = filters.text.value.trim().toLocaleLowerCase();
     visibleRows = rows.filter(row =>
       (!needle || `${row.journal} ${row.issn}`.toLocaleLowerCase().includes(needle)) &&
-      (!filters.topic.value || splitTags(row.topic_tags).includes(filters.topic.value)) &&
+      (!filters.topic.value || topicGroupValues(row.topic_tags).includes(filters.topic.value)) &&
       (!filters.origin.value || row.origin === filters.origin.value) &&
       (!filters.status.value || row.decision === filters.status.value)
     );
@@ -607,7 +643,8 @@ _PAGE_TEMPLATE = r'''<!doctype html>
   document.getElementById('add-form').addEventListener('submit', event => {
     event.preventDefault();
     const values = Object.fromEntries(new FormData(event.currentTarget));
-    const row = {journal: String(values.journal).trim(), issn: String(values.issn).trim(), priority: String(values.priority).trim(), active: 'true', topic_tags: String(values.topic_tags).trim(), origin: String(values.origin).trim(), decision: 'pending', reason: ''};
+    const row = {journal: String(values.journal).trim(), issn: String(values.issn).trim(), priority: String(values.priority).trim(), active: 'true', topic_tags: String(values.topic_tags).trim(), origin: 'project', decision: 'pending', reason: ''};
+    if (!row.journal && !row.issn) { showToast('请至少填写期刊名或 ISSN。'); return; }
     if (rows.some(existing => identity(existing) === identity(row))) { showToast('该期刊已在列表中。'); return; }
     snapshot(); rows.push(row); event.currentTarget.reset(); document.getElementById('add-dialog').close(); refreshFilterOptions(); applyFilters();
   });

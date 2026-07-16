@@ -1,5 +1,5 @@
 name: tracker
-version: 0.4.4
+version: 0.4.5
 description: >
   Deterministic Lithium Battery Radar for profile-bound Finder monitoring,
   capped internal ranking, evidence-calibrated Chinese digests, and safe state.

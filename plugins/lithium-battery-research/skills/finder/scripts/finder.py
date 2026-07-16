@@ -42,9 +42,11 @@ except ImportError:  # Support direct execution and importlib-based tests.
     from source_runtime import CheckpointStore, RetryingHttp, SourceRunReport, run_paginated
 
 try:
-    from . import citation_expansion, review_html
+    from . import citation_expansion, journal_review_html, journal_workspace, review_html
 except ImportError:
     import citation_expansion
+    import journal_review_html
+    import journal_workspace
     import review_html
 
 shared_directory = str(Path(__file__).resolve().parents[3] / "shared")
@@ -202,6 +204,66 @@ def default_warning_profile() -> Path:
     return plugin_root() / "shared" / "warning-journals.csv"
 
 
+def _snapshot_for_scope(scope: Mapping[str, Any]) -> search_protocol.journal_profile.ProfileSnapshot:
+    custom = normalize_space(scope.get("custom_profile_path"))
+    if custom:
+        return search_protocol.journal_profile.load_snapshot(custom)
+    return search_protocol.journal_profile.resolve_registered_snapshot(
+        profile_id=scope.get("profile_id"),
+        profile_version=scope.get("profile_version"),
+        profile_hash=scope.get("profile_hash"),
+    )
+
+
+def _profile_review_status(scope: Mapping[str, Any]) -> tuple[str, int]:
+    try:
+        metadata = _snapshot_for_scope(scope).metadata
+    except (OSError, search_protocol.journal_profile.JournalProfileError):
+        return "unknown", 0
+    return (
+        normalize_space(metadata.get("review_status")) or "legacy",
+        int(metadata.get("pending_count", 0) or 0),
+    )
+
+
+def _profile_user_summary(scope: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        snapshot = _snapshot_for_scope(scope)
+    except (OSError, search_protocol.journal_profile.JournalProfileError):
+        return {"review_status": "unknown", "pending": 0, "added": 0, "removed": 0, "preferred": 0}
+    rows = snapshot.rows
+    return {
+        "review_status": normalize_space(snapshot.metadata.get("review_status")) or "legacy",
+        "pending": int(snapshot.metadata.get("pending_count", 0) or 0),
+        "added": sum(row.get("origin") in {"project", "import"} for row in rows),
+        "removed": sum(row.get("active") == "false" for row in rows),
+        "preferred": sum(
+            row.get("active") == "true" and row.get("priority") == "preferred" for row in rows
+        ),
+    }
+
+
+def _inject_project_journal_scope(intake: dict[str, Any], project_root: Path) -> None:
+    explicit = any(
+        key in intake
+        for key in (
+            "journal_scope",
+            "journal_scope_preset",
+            "journal_pool_mode",
+            "custom_journal_profile",
+        )
+    )
+    if explicit:
+        return
+    descriptor = journal_workspace.latest_profile_descriptor(project_root)
+    if descriptor is None:
+        return
+    snapshot = search_protocol.journal_profile.load_snapshot(descriptor)
+    intake["journal_scope_preset"] = "custom"
+    intake["custom_journal_profile"] = str(descriptor)
+    intake["journal_filter_mode"] = snapshot.metadata.get("filter_mode", "ranking-only")
+
+
 def utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
 
@@ -289,9 +351,9 @@ def load_journal_pool(path: Path) -> list[dict[str, str]]:
     for raw in rows:
         row = {normalize_space(k).lower(): normalize_space(v) for k, v in raw.items() if k}
         journal = row.get("journal", "")
-        if not journal:
+        if not journal or row.get("active", "true").casefold() == "false":
             continue
-        route = row.get("journal_tier") or row.get("pool_route") or row.get("tier") or ("strict" if row.get("group") else "supplement")
+        route = row.get("journal_tier") or row.get("priority") or row.get("pool_route") or row.get("tier") or ("strict" if row.get("group") else "supplement")
         basis = row.get("cas_basis") or row.get("candidate_zone") or row.get("candidate_ranking_label") or row.get("cas_zone_candidate") or ""
         zone_match = re.search(r"(?:zone[- ]?|大类)([12])", basis, re.I)
         zone = basis if basis else (f"2025-cas-major-zone-{zone_match.group(1)}-candidate" if zone_match else "")
@@ -299,7 +361,11 @@ def load_journal_pool(path: Path) -> list[dict[str, str]]:
             "journal": journal,
             "journal_key": normalize_key(journal),
             "issns": "|".join(parse_issns("/".join(v for v in (row.get("issn_eissn"), row.get("issn"), row.get("eissn")) if v))),
-            "pool_tier": "strict" if route in {"strict", "zone-1", "major-zone-1"} or row.get("group") else "supplement",
+            "pool_tier": (
+                "strict"
+                if route in {"strict", "zone-1", "major-zone-1"} or row.get("group")
+                else route if route in {"supplement", "default", "preferred"} else "supplement"
+            ),
             "candidate_zone": zone,
             "topic_tags": row.get("focus") or row.get("topic_tags") or row.get("topic_routes") or "",
             "warning_list_status": row.get("warning_status") or row.get("warning_list_status") or "clear",
@@ -648,6 +714,85 @@ def json_get(url: str, http_get: HttpGet) -> Mapping[str, Any]:
     if status < 200 or status >= 300:
         raise RuntimeError(f"HTTP {status} for {url}")
     return json.loads(payload.decode("utf-8"))
+
+
+def _crossref_journal_identity(journal: str, issn: str) -> Mapping[str, str] | None:
+    """Resolve one incomplete journal identity through bounded public metadata.
+
+    A failure or ambiguous title returns ``None`` so the workspace keeps the
+    journal pending. The request carries no account or institutional state.
+    """
+
+    normalized_issn = search_protocol.journal_profile.normalize_issn(issn)
+    if normalized_issn and search_protocol.journal_profile.is_valid_issn(normalized_issn):
+        url = "https://api.crossref.org/journals/" + urllib.parse.quote(
+            normalized_issn, safe=""
+        )
+        query_by_issn = True
+    else:
+        query = normalize_space(journal)
+        if not query:
+            return None
+        url = "https://api.crossref.org/journals?" + urllib.parse.urlencode(
+            {"query": query, "rows": 5}
+        )
+        query_by_issn = False
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": "lithium-battery-research-finder/0.4.5",
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            if response.status < 200 or response.status >= 300:
+                return None
+            payload = response.read(512 * 1024 + 1)
+        if len(payload) > 512 * 1024:
+            return None
+        document = json.loads(payload.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+        return None
+    message = document.get("message") if isinstance(document, Mapping) else None
+    if not isinstance(message, Mapping):
+        return None
+    raw_candidates = [message] if query_by_issn else message.get("items", [])
+    if not isinstance(raw_candidates, Sequence) or isinstance(raw_candidates, (str, bytes)):
+        return None
+    requested_title = search_protocol.journal_profile.normalize_title(journal)
+    candidates: dict[tuple[str, str], dict[str, str]] = {}
+    for candidate in raw_candidates:
+        if not isinstance(candidate, Mapping):
+            continue
+        title_value = candidate.get("title")
+        if isinstance(title_value, Sequence) and not isinstance(title_value, (str, bytes)):
+            title_value = title_value[0] if title_value else ""
+        title = normalize_space(title_value)
+        raw_issns = candidate.get("ISSN", [])
+        if isinstance(raw_issns, str):
+            raw_issns = [raw_issns]
+        candidate_issns = [
+            search_protocol.journal_profile.normalize_issn(value)
+            for value in raw_issns
+        ]
+        candidate_issns = [
+            value for value in candidate_issns
+            if search_protocol.journal_profile.is_valid_issn(value)
+        ]
+        chosen_issn = (
+            normalized_issn if normalized_issn in candidate_issns
+            else candidate_issns[0] if candidate_issns else ""
+        )
+        if not title or not chosen_issn:
+            continue
+        if requested_title and search_protocol.journal_profile.normalize_title(title) != requested_title:
+            continue
+        candidates[(search_protocol.journal_profile.normalize_title(title), chosen_issn)] = {
+            "journal": title,
+            "issn": chosen_issn,
+        }
+    return next(iter(candidates.values())) if len(candidates) == 1 else None
 
 
 def merge_crossref(record: dict[str, str], message: Mapping[str, Any]) -> dict[str, str]:
@@ -1160,7 +1305,13 @@ def rank_records(
     ranked = [dict(record) for record in quality.sort_records(records, internal_mode, seeds=seed_rows)]
     if (journal_scope or {}).get("filter_mode") == "ranking-only":
         decision_order = {"include": 0, "human-review": 1, "exclude": 2}
-        tier_order = {"strict": 0, "supplement": 1, "outside-profile": 2}
+        tier_order = {
+            "strict": 0,
+            "preferred": 0,
+            "supplement": 1,
+            "default": 1,
+            "outside-profile": 2,
+        }
         ranked = [
             record
             for _, record in sorted(
@@ -1673,6 +1824,15 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
         intake.append("The supplied boundary is ready for confirmation.")
     execution = protocol_document.get("execution_plan") or {}
     journal_scope = protocol_document.get("journal_scope") or {}
+    profile_summary = _profile_user_summary(journal_scope) if journal_scope else {
+        "review_status": "legacy", "pending": 0, "added": 0, "removed": 0, "preferred": 0,
+    }
+    review_label = {
+        "unreviewed": "尚未审核",
+        "partial": "部分审核",
+        "reviewed": "已完整审核",
+        "legacy": "旧版兼容范围",
+    }.get(profile_summary["review_status"], "状态未知")
     source_summary = search_protocol.source_policy.user_facing_summary(
         {
             "strategy": protocol_document.get("source_strategy", "quick"),
@@ -1687,7 +1847,8 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             "",
             f"- 期刊范围：{journal_scope.get('candidate_label', 'legacy configured profile')}",
             f"- 期刊范围预设：{journal_scope.get('preset', protocol_document.get('journal_pool_mode', 'legacy'))}",
-            f"- 期刊筛选方式：{journal_scope.get('filter_mode', 'hard')}",
+            f"- 使用方式：{'仅影响排序' if journal_scope.get('filter_mode') == 'ranking-only' else '按已审核范围筛选'}",
+            f"- 审核状态：{review_label}",
             f"- 来源策略：{protocol_document.get('source_strategy', 'legacy')}",
             f"- 主发现来源：{' / '.join(source_summary['discovery']) or '无'}",
             f"- 元数据核验与降级：{' / '.join(dict.fromkeys([*source_summary['metadata_verification'], *source_summary['fallback_discovery']])) or '无'}",
@@ -1703,6 +1864,19 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             f"- 记录上限：{execution.get('record_limit', 0)}",
         ]
     )
+    if profile_summary["review_status"] == "unreviewed" and journal_scope.get("preset") == "broad-ranked":
+        intake.extend(
+            [
+                "",
+                "已加载锂电研究默认重点期刊范围，共 51 本。",
+                "这是通用起始名单，建议结合当前课题审核或补充；暂不审核不会阻塞本次快速检索。",
+                "",
+                "1. 按研究方向快速审核（推荐）",
+                "2. 打开完整期刊列表",
+                "3. 暂用默认范围，本次仅用于排序",
+                "4. 导入已有期刊名单",
+            ]
+        )
     plan = ["# 检索方案", "", f"检索方案 ID：`{protocol_document['protocol_id']}`", "", "## 编译后的查询", ""]
     plan.extend(f"- `{query}`" for query in protocol_document.get("compiled_queries", []))
     if not protocol_document.get("compiled_queries"):
@@ -1719,15 +1893,12 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
 
 def create_protocol_plan(args: argparse.Namespace) -> int:
     intake = _input_document(args.intake)
-    supplied_scope = intake.get("journal_scope")
-    supplied_preset = (
-        normalize_space(supplied_scope.get("preset"))
-        if isinstance(supplied_scope, Mapping)
-        else normalize_space(intake.get("journal_scope_preset"))
-    )
-    if supplied_preset != "custom" and normalize_space(intake.get("journal_pool_mode")) != "custom":
-        intake.setdefault("journal_profile", str(default_journal_profile()))
+    _inject_project_journal_scope(intake, (args.project_root or Path.cwd()).resolve())
     intake.setdefault("warning_profile", str(default_warning_profile()))
+    protocol_document = search_protocol.normalize_intake(intake, base_dir=args.intake.parent)
+    intake["journal_profile"] = str(
+        _snapshot_for_scope(protocol_document["journal_scope"]).pool_path
+    )
     protocol_document = search_protocol.normalize_intake(intake, base_dir=args.intake.parent)
     protocol_path = _protocol_path(args.output_dir)
     if protocol_path.exists():
@@ -2149,7 +2320,7 @@ def write_reproducibility_artifacts(
         "journal_scope": dict(protocol_document.get("journal_scope") or {}),
         "journal_profile": {"name": journal_profile.name, "sha256": file_sha256(journal_profile)},
         "warning_profile": {"name": warning_profile.name, "sha256": file_sha256(warning_profile)},
-        "code_version": "finder-v0.4.4",
+        "code_version": "finder-v0.4.5",
         "pagination": {"per_page": per_page, "max_pages": max_pages, "limit": limit},
         "ranking": ranking,
         "seed_papers": list(protocol_document.get("seed_papers", [])),
@@ -2228,6 +2399,15 @@ def write_researcher_completion_summary(
         "systematic": "系统检索" if completion_state == "complete" else "带限制系统检索",
     }.get(strategy, "检索结果")
     scope = protocol_document.get("journal_scope") or {}
+    profile_summary = _profile_user_summary(scope) if scope else {
+        "review_status": "legacy", "pending": 0, "added": 0, "removed": 0, "preferred": 0,
+    }
+    review_label = {
+        "unreviewed": "尚未审核",
+        "partial": "部分审核",
+        "reviewed": "已完整审核",
+        "legacy": "旧版兼容范围",
+    }.get(profile_summary["review_status"], "状态未知")
     lines = [
         "# Finder 完成摘要",
         "",
@@ -2236,6 +2416,9 @@ def write_researcher_completion_summary(
         f"- 排除论文：{decisions['exclude']} 篇",
         f"- 当前结果层级：{result_level}",
         f"- 期刊范围：{scope.get('candidate_label', protocol_document.get('journal_pool_mode', 'configured profile'))}",
+        f"- 期刊范围状态：{review_label}；{'仅用于排序' if scope.get('filter_mode') == 'ranking-only' else '用于硬筛选'}",
+        f"- 期刊调整：新增 {profile_summary['added']} 本，优先关注 {profile_summary['preferred']} 本，移出范围 {profile_summary['removed']} 本，待定 {profile_summary['pending']} 本",
+        f"- 下次复核：{scope.get('review_due', '未设置')}",
         f"- 适用范围：{protocol_document.get('coverage_claim', '未声明')}",
         f"- 完成状态：{completion_state}",
         "",
@@ -2288,7 +2471,7 @@ def write_researcher_completion_summary(
             "以下操作均需单独确认：",
             "",
             "1. 扩展来源或加入种子论文继续查漏",
-            "2. 收紧到核心 Top 或只保留实验研究",
+            "2. 审核或收紧期刊范围，或只保留实验研究",
             "3. 获取全文",
             "4. 开始结构化阅读",
             "5. 为已有文稿补充引用",
@@ -2385,6 +2568,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan = sub.add_parser("plan", help="Turn an intake into a draft Finder search plan")
     plan.add_argument("--intake", type=Path, required=True)
     plan.add_argument("--output-dir", type=Path, required=True)
+    plan.add_argument("--project-root", type=Path)
     revise = sub.add_parser("revise", help="Apply structured answers to declared scope questions")
     revise.add_argument("--output-dir", type=Path, required=True)
     revise.add_argument("--answers", type=Path, required=True)
@@ -2442,6 +2626,57 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--output-dir", type=Path, required=True)
     validate.add_argument("--report", type=Path)
     validate.add_argument("--completion", action="store_true", help="Also require a completed run state")
+    journals = sub.add_parser(
+        "journals", help="Manage the current project's journal priority range"
+    )
+    journal_commands = journals.add_subparsers(dest="journals_command", required=True)
+
+    def journal_command(name: str, help_text: str) -> argparse.ArgumentParser:
+        command = journal_commands.add_parser(name, help=help_text)
+        command.add_argument(
+            "--project-root", type=Path, default=Path.cwd(),
+            help="Research project root; defaults to the current directory",
+        )
+        return command
+
+    journals_init = journal_command("init", "Load the bundled 51-journal starting range")
+    journals_init.add_argument("--base-profile", type=Path)
+    journal_command("status", "Show review progress and available filtering mode")
+    journals_add = journal_command("add", "Add a journal by name and/or ISSN")
+    journals_add.add_argument("--journal")
+    journals_add.add_argument("--issn")
+    journals_add.add_argument("--priority", choices=journal_workspace.PRIORITIES, default="default")
+    journals_add.add_argument("--topic-tags", default="unclassified")
+    journals_set = journal_command("set", "Record one journal review decision")
+    journals_set.add_argument("--journal")
+    journals_set.add_argument("--issn")
+    journals_set.add_argument("--decision", choices=journal_workspace.DECISIONS, required=True)
+    journals_set.add_argument("--priority", choices=journal_workspace.PRIORITIES)
+    journals_set.add_argument("--reason", default="")
+    journals_import = journal_command("import", "Import a bounded review-decision CSV")
+    journals_import.add_argument("--input", type=Path, required=True)
+    journals_review = journal_command("review", "Generate the standalone offline review page")
+    journals_review.add_argument("--output-dir", type=Path)
+    journals_preview = journal_command("preview", "Preview counts before applying a profile")
+    journals_preview.add_argument(
+        "--filter-mode", choices=search_protocol.journal_profile.FILTER_MODES,
+        default="ranking-only",
+    )
+    journals_apply = journal_command("apply", "Apply an immutable project profile version")
+    journals_apply.add_argument("--profile-id", default="project-journals")
+    journals_apply.add_argument("--profile-version")
+    journals_apply.add_argument(
+        "--filter-mode", choices=search_protocol.journal_profile.FILTER_MODES,
+        default="ranking-only",
+    )
+    journals_apply.add_argument("--as-of")
+    journals_apply.add_argument("--review-due")
+    journals_apply.add_argument(
+        "--confirm", action="store_true",
+        help="Confirm the previewed decisions and create a new immutable profile version",
+    )
+    journals_export = journal_command("export", "Export review decisions for reuse")
+    journals_export.add_argument("--output", type=Path)
     return parser
 
 
@@ -2856,9 +3091,8 @@ def _configure_protocol_run(
     args.search_with_import = bool(inputs and args.query and has_public_discovery)
     args.format = "auto"
     journal_scope = protocol_document.get("journal_scope") or {}
-    custom_descriptor = normalize_space(journal_scope.get("custom_profile_path"))
-    if custom_descriptor:
-        args.journal_profile = search_protocol.journal_profile.load_snapshot(custom_descriptor).pool_path
+    if protocol_document.get("protocol_version") == search_protocol.PROTOCOL_VERSION:
+        args.journal_profile = _snapshot_for_scope(journal_scope).pool_path
     else:
         args.journal_profile = getattr(args, "journal_profile", None) or default_journal_profile()
     args.warning_profile = getattr(args, "warning_profile", None) or default_warning_profile()
@@ -2964,6 +3198,101 @@ def _review_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _next_project_profile_version(project_root: Path, profile_id: str) -> str:
+    revisions: list[tuple[int, int]] = []
+    root = journal_workspace.workspace_dir(project_root) / "profiles" / profile_id
+    if root.is_dir():
+        for descriptor in root.glob("*/journal-profile.json"):
+            try:
+                year, revision = descriptor.parent.name.split(".", 1)
+                revisions.append((int(year), int(revision)))
+            except (TypeError, ValueError):
+                continue
+    year = max([dt.date.today().year, *(item[0] for item in revisions)])
+    revision = max((item[1] for item in revisions if item[0] == year), default=0) + 1
+    return f"{year}.{revision}"
+
+
+def _journals_command(args: argparse.Namespace) -> int:
+    project_root = args.project_root.expanduser().resolve()
+    command = args.journals_command
+    try:
+        if command == "init":
+            result = journal_workspace.init_workspace(
+                project_root,
+                base_profile=args.base_profile or search_protocol.journal_profile.DEFAULT_PROFILE,
+            )
+        elif command == "status":
+            result = journal_workspace.workspace_status(project_root)
+        elif command == "add":
+            result = journal_workspace.add_journal(
+                project_root,
+                journal=args.journal or "",
+                issn=args.issn or "",
+                priority=args.priority,
+                topic_tags=args.topic_tags,
+                resolver=_crossref_journal_identity,
+            )
+        elif command == "set":
+            result = journal_workspace.set_decision(
+                project_root,
+                journal=args.journal or "",
+                issn=args.issn or "",
+                decision=args.decision,
+                priority=args.priority,
+                reason=args.reason,
+            )
+        elif command == "import":
+            result = journal_workspace.import_decisions(
+                project_root, args.input, resolver=_crossref_journal_identity
+            )
+        elif command == "review":
+            output_dir = (
+                args.output_dir.expanduser().resolve()
+                if args.output_dir else journal_workspace.workspace_dir(project_root)
+            )
+            output_dir.mkdir(parents=True, exist_ok=True)
+            csv_path = output_dir / "review-session.csv"
+            export_result = journal_workspace.export_review(project_root, csv_path)
+            html_path = journal_review_html.generate_journal_review_html(
+                csv_path, output_dir / journal_review_html.DEFAULT_OUTPUT_NAME
+            )
+            result = {
+                **export_result,
+                "review_page": html_path.name,
+                "progress_file": csv_path.name,
+            }
+        elif command == "preview":
+            preview = journal_workspace.preview_profile(
+                project_root, filter_mode=args.filter_mode
+            )
+            result = {key: value for key, value in preview.items() if key != "rows"}
+        elif command == "apply":
+            if not args.confirm:
+                raise journal_workspace.JournalWorkspaceError(
+                    "apply requires --confirm after reviewing the preview"
+                )
+            profile_version = args.profile_version or _next_project_profile_version(
+                project_root, args.profile_id
+            )
+            result = journal_workspace.apply_profile(
+                project_root,
+                profile_id=args.profile_id,
+                profile_version=profile_version,
+                filter_mode=args.filter_mode,
+                as_of=args.as_of,
+                review_due=args.review_due,
+            )
+        elif command == "export":
+            result = journal_workspace.export_review(project_root, args.output)
+        else:  # pragma: no cover - argparse enforces the command set.
+            raise journal_workspace.JournalWorkspaceError("unknown journals command")
+    except (OSError, ValueError, search_protocol.journal_profile.JournalProfileError) as exc:
+        raise SystemExit(str(exc)) from exc
+    print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "plan":
@@ -2976,6 +3305,8 @@ def main(argv: list[str] | None = None) -> int:
         return handoff_protocol_plan(args)
     if args.command == "review":
         return _review_command(args)
+    if args.command == "journals":
+        return _journals_command(args)
     if args.command == "validate":
         report = validate_output_dir(args.output_dir)
         rendered = json.dumps(report, ensure_ascii=False, indent=2) + "\n"

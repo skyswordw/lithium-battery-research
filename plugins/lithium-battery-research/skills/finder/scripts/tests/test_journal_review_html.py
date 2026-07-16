@@ -84,13 +84,21 @@ class JournalReviewHtmlTests(unittest.TestCase):
         self.assertIn("window.confirm", first)
         self.assertIn("理由（可选）", first)
         self.assertIn("row.reason = value", first)
+        for researcher_label in (
+            "普通关注", "内置默认范围", "材料", "电化学",
+            "热管理", "BMS 与控制", "车辆工程", "综合与前沿",
+        ):
+            self.assertIn(researcher_label, first)
+        self.assertIn("topicGroupValues(row.topic_tags)", first)
+        self.assertIn("originLabel(row.origin)", first)
+        self.assertIn("priorityLabel(row.priority)", first)
 
     def test_first_use_copy_and_scope_caveats_are_visible(self) -> None:
         page = journal_review_html.render_journal_review_html(
             journal_review_html.JournalRange(journal_review_html.JOURNAL_FIELDS, (journal_row(),))
         )
         for text in (
-            "默认优先范围包含 51 本锂电池相关期刊",
+            "锂电研究默认重点期刊范围包含 51 本相关期刊",
             "通用、静态的起点",
             "建议在用于项目检索前审阅",
             "按研究主题快速审阅",
@@ -102,6 +110,8 @@ class JournalReviewHtmlTests(unittest.TestCase):
             "移出范围”在仅排序模式下不保证",
         ):
             self.assertIn(text, page)
+        self.assertIn("请至少填写期刊名或 ISSN", page)
+        self.assertIn('<option value="default">普通关注</option>', page)
 
     def test_untrusted_text_cannot_break_out_of_html_or_json(self) -> None:
         attack = '</script><script>globalThis.pwned=true</script><img src=x onerror=alert(1)>'

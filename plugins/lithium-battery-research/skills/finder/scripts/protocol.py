@@ -556,12 +556,9 @@ def _research_purpose(intake: Mapping[str, Any], question: str, mode: str) -> st
 
 
 def _default_journal_preset(purpose: str) -> str:
-    return {
-        "orientation": "broad-ranked",
-        "core-evidence": "core-top",
-        "engineering-review": "core-engineering",
-        "institution-policy": "custom",
-    }[purpose]
+    if purpose not in RESEARCH_PURPOSES:
+        raise ProtocolError("unknown research purpose")
+    return "broad-ranked"
 
 
 def _journal_scope(

@@ -137,6 +137,26 @@ class JournalWorkspaceV045Tests(unittest.TestCase):
                     profile_version="2026.1",
                 )
 
+    def test_active_pointer_tracks_application_order_without_absolute_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            journal_workspace.init_workspace(root)
+            journal_workspace.apply(
+                root, profile_id="first-profile", profile_version="2026.2"
+            )
+            journal_workspace.apply(
+                root, profile_id="later-profile", profile_version="2025.1"
+            )
+            descriptor = journal_workspace.latest_profile_descriptor(root)
+            self.assertIsNotNone(descriptor)
+            self.assertEqual("later-profile", descriptor.parents[1].name)
+            pointer = json.loads((
+                journal_workspace.workspace_dir(root)
+                / journal_workspace.ACTIVE_PROFILE_FILENAME
+            ).read_text(encoding="utf-8"))
+            self.assertEqual("later-profile", pointer["profile_id"])
+            self.assertNotIn(str(root), json.dumps(pointer))
+
     def test_add_uses_only_injected_resolver_and_conflicts_remain_pending(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

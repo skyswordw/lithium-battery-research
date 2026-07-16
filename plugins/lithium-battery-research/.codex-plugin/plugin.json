@@ -1,6 +1,6 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "description": "Add a lithium-battery research workflow layer to Nature Skills for reproducible search plans, domain screening, comparable evidence, and ongoing literature radar.",
   "author": {
     "name": "Lithium Battery Research Maintainers"

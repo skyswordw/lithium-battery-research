@@ -29,9 +29,9 @@ Infer one purpose for the draft, display it, and let the researcher change it wi
 | Purpose | Suggested journal scope | Suggested source strategy |
 |---|---|---|
 | `orientation` | `broad-ranked` | `quick` |
-| `core-evidence` | `core-top` | `enhanced`, or `systematic` when reproducible database coverage is requested |
-| `engineering-review` | `core-engineering` | `enhanced` |
-| `institution-policy` | `custom` | Match the requested quick, enhanced, or systematic workflow |
+| `core-evidence` | `broad-ranked`; offer a reviewed custom range if hard filtering is requested | `enhanced`, or `systematic` when reproducible database coverage is requested |
+| `engineering-review` | `broad-ranked`; prioritize project journals after review | `enhanced` |
+| `institution-policy` | `broad-ranked` until the supplied list is reviewed and applied as `custom` | Match the requested quick, enhanced, or systematic workflow |
 
 ## Journal Scope
 
@@ -41,16 +41,14 @@ Match journal title and ISSN/EISSN against a versioned profile. Persist `preset`
 
 | Preset | Scope | Filter | Researcher-facing meaning |
 |---|---|---|---|
-| `core-top` | Existing 43 strict candidates | `hard` | 核心 Top（2025 大类一区候选） |
-| `core-engineering` | 43 strict and 8 supplement candidates | `hard` | 核心工程（2025 大类一区/二区候选） |
-| `broad-ranked` | Profile journals plus `outside-profile` | `ranking-only` | 宽范围检索（候选期刊层级仅用于排序） |
-| `custom` | Researcher-provided project or institution list | Chosen `hard` or `ranking-only` | A generated project profile with input path and hash |
+| `broad-ranked` | Flat 51-journal default plus `outside-profile` | `ranking-only` | 锂电研究默认重点期刊范围（静态通用起点，仅用于排序） |
+| `custom` | Researcher-reviewed project list | `ranking-only`, or `hard` only when fully reviewed | A versioned project profile with explicit decisions |
 
 Recommend `broad-ranked` for orientation so new engineering work outside the 51-journal profile is not silently lost. Never describe journal tier as paper quality, evidence strength, or current official ranking. Historical warning-list matches and retracted papers remain hard exclusions in every preset.
 
 Within journal review, `prefer` changes ordering only. Journal membership and priority are not evidence-strength judgments. Under `ranking-only`, `remove` lowers or removes priority-range membership but does not guarantee that matching papers will be absent from discovery results.
 
-Map legacy `strict-only` to `core-top` and `strict-and-supplement` to `core-engineering`. Preserve the journal-profile binding of an existing search plan; a new annual profile never silently changes an existing run. For `custom`, guide the researcher in natural language and generate the profile rather than asking them to edit the bundled CSV.
+Keep `core-top`, `core-engineering`, `strict-only`, and `strict-and-supplement` only as legacy compatibility paths for existing profiles and runs. The registered 2025.1 snapshot preserves its historical 43+8 structure; new project profiles use flat `default` plus optional user-selected `preferred`. Preserve the journal-profile binding of an existing search plan; a new profile never silently changes an existing run. For `custom`, guide the researcher in natural language and use the project workflow rather than asking them to edit the bundled CSV.
 
 The bundled `2025` labels are static candidate metadata. Annual maintenance means reviewing and versioning the profile; it does not imply an official 2026 CAS/JCR update. Do not fetch or redistribute unauthorized CAS/JCR data.
 

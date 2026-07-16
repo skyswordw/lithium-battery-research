@@ -279,6 +279,7 @@ class ProtocolTests(unittest.TestCase):
             if key not in {"date_range", "scope_review", "requested_downstream_stages", "execution_plan"}
         }
         legacy["protocol_version"] = "1.0"
+        legacy["journal_pool_mode"] = "strict-and-supplement"
         legacy["protocol_id"] = protocol.protocol_id_for(legacy)
         self.assertFalse(protocol.validate_protocol(legacy))
         confirmed = protocol.confirm_protocol(legacy, kind="explicit")

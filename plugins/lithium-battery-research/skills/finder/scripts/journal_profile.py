@@ -48,7 +48,7 @@ PRESET_POLICIES: dict[str, dict[str, Any]] = {
     },
     "broad-ranked": {
         "filter_mode": "ranking-only",
-        "candidate_label": "宽范围检索（候选期刊层级仅用于排序）",
+        "candidate_label": "锂电研究默认重点期刊范围（静态通用起点，仅用于排序）",
         "included_tiers": ("preferred", "default", "outside-profile"),
         "profile_selector": "default",
     },
@@ -256,8 +256,8 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
         allowed_priorities = {"default", "preferred"}
         if metadata.get("filter_mode") not in FILTER_MODES:
             errors.append("filter_mode must be hard or ranking-only")
-        if metadata.get("review_status") not in {"reviewed", "unreviewed"}:
-            errors.append("review_status must be reviewed or unreviewed")
+        if metadata.get("review_status") not in {"reviewed", "partial", "unreviewed"}:
+            errors.append("review_status must be reviewed, partial, or unreviewed")
         pending_count = metadata.get("pending_count")
         if not isinstance(pending_count, int) or isinstance(pending_count, bool) or pending_count < 0:
             errors.append("pending_count must be a non-negative integer")

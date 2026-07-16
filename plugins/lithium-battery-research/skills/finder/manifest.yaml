@@ -34,6 +34,8 @@ references:
       path: scripts/journal_profile.py
     - condition: render a standalone offline journal-range review page
       path: scripts/journal_review_html.py
+    - condition: initialize, edit, import, preview, apply, export, or resolve a project journal range
+      path: scripts/journal_workspace.py
     - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.2
       path: scripts/protocol.py
     - condition: machine-readable Search Protocol 1.2 field contract or 1.0/1.1 compatibility

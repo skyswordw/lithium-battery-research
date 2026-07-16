@@ -13,9 +13,9 @@ State all of the following before opening the review surface:
 
 If the researcher chooses temporary ranking use, continue with `broad-ranked`. Explain that preferred journals sort earlier, journal range is not evidence strength, and removing a journal in `ranking-only` does not guarantee absence from discovery results.
 
-## Planned Finder Lifecycle
+## Finder Lifecycle
 
-The planned command family is intentionally subordinate to the single Finder Skill:
+The command family is intentionally subordinate to the single Finder Skill:
 
 ```text
 finder.py journals init
@@ -31,15 +31,15 @@ finder.py journals export
 
 The intended lifecycle is:
 
-1. `init` creates a task-local working range from the bundled default without modifying shared profile data.
+1. `init` creates a project-local working range from the bundled default without modifying shared profile data.
 2. `status` reports counts and review progress without requiring a decision.
 3. `add` adds one researcher-supplied journal; `set` changes one journal decision or priority.
 4. `import` merges an existing list while preserving origin and surfacing duplicates or invalid rows.
-5. `review` creates the standalone offline HTML; `preview` summarizes pending effects.
-6. `apply` explicitly accepts reviewed changes for the task-local range.
+5. `review` creates the standalone offline HTML. After editing, export progress from the page and feed that file back through `import`; the page never writes project state directly.
+6. `preview` summarizes the imported effects. `apply --confirm` explicitly accepts that preview and creates an immutable project profile version.
 7. `export` writes portable decisions for reuse or audit.
 
-These commands are a routing and integration contract, not an implemented CLI in v0.4.5. Until the integration lands, prepare the renderer input separately and invoke `scripts/journal_review_html.py` directly.
+Use `--project-root` when the current directory is not the intended research project. Configuration precedence is: a profile explicitly selected for this search, the latest applied project profile, then the bundled default. Name or ISSN lookup uses bounded public Crossref journal metadata only when identity is incomplete; lookup failure or conflict remains pending.
 
 ## Review Contracts
 

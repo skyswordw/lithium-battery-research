@@ -558,9 +558,9 @@ class FinderV042DeterminismAndPublicationTests(unittest.TestCase):
         )
 
         plugin = load_json(PLUGIN_MANIFEST)
-        self.assertEqual("0.4.4", plugin.get("version"))
+        self.assertEqual("0.4.5", plugin.get("version"))
         finder_manifest = FINDER_MANIFEST.read_text(encoding="utf-8")
-        self.assertRegex(finder_manifest, r"(?m)^version:\s*0\.4\.4\s*$")
+        self.assertRegex(finder_manifest, r"(?m)^version:\s*0\.4\.5\s*$")
 
     def test_public_finder_files_have_no_client_or_secret_leaks(self) -> None:
         paths = [

@@ -143,8 +143,13 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
         self.assertEqual(0, first_use["network"]["request_count"])
         self.assertEqual("offline", first_use["network"]["source_mode"])
         profile = first_use["profile"]
-        self.assertEqual("never-reviewed", profile["review_state"])
-        self.assertIsNone(profile["requested_filter_mode"])
+        self.assertEqual("unreviewed", profile["review_status"])
+        self.assertEqual("ranking-only", profile["filter_mode"])
+        self.assertEqual(51, profile["journal_count"])
+        self.assertTrue(profile["sample_only"])
+        self.assertTrue(all(
+            journal["priority"] == "default" for journal in profile["journals"]
+        ))
         self.assertLess(profile["as_of"], profile["review_due"])
         self.assertTrue(profile["candidate_label"])
 
@@ -154,7 +159,7 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
         self.assertEqual("ranking-only", fixture["user_choice"]["filter_mode"])
         self.assertEqual("ranking-only", fixture["profile"]["filter_mode"])
         self.assertTrue(any(
-            record["journal_tier"] == "outside-profile"
+            record["journal_priority"] == "outside-profile"
             for record in fixture["records"]
         ))
 
@@ -182,14 +187,15 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
     def test_complete_review_fixture_keeps_pending_items_with_hard_request(self) -> None:
         fixture = fixture_by_id(load_json(FIXTURES))["jp45-complete-review"]
         profile = fixture["profile"]
-        states = {item["state"] for item in profile["change_items"]}
+        states = {item["decision"] for item in profile["change_items"]}
         pending_ids = {
             item["change_id"]
             for item in profile["change_items"]
-            if item["state"] == "pending"
+            if item["decision"] == "pending"
         }
-        self.assertEqual("complete", profile["review_coverage"])
-        self.assertTrue({"included", "excluded", "pending"}.issubset(states))
+        self.assertEqual("all-items-seen", profile["review_coverage"])
+        self.assertEqual("partial", profile["review_status"])
+        self.assertTrue({"keep", "remove", "pending"}.issubset(states))
         self.assertGreaterEqual(len(pending_ids), 1)
         self.assertEqual("hard", fixture["review_request"]["requested_filter_mode"])
         self.assertEqual(pending_ids, set(fixture["review_request"]["pending_item_ids"]))
@@ -208,7 +214,7 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
         self.assertEqual("reviewed", review["state"])
         self.assertEqual(len(rows), len(review["row_states"]))
         self.assertEqual("hard", fixture["custom_profile"]["filter_mode"])
-        self.assertEqual("reviewed", fixture["custom_profile"]["review_state"])
+        self.assertEqual("reviewed", fixture["custom_profile"]["review_status"])
         self.assertEqual("csv-import", fixture["custom_profile"]["source_kind"])
 
     def test_profile_mutation_makes_prior_confirmation_obviously_stale(self) -> None:
@@ -236,7 +242,7 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
         outside = [
             record
             for record in fixture["results"]
-            if record["journal_tier"] == "outside-profile"
+            if record["journal_priority"] == "outside-profile"
         ]
         self.assertEqual(1, len(outside))
         self.assertEqual("high", outside[0]["topic_match"])
@@ -294,7 +300,9 @@ class JournalProfileV045PublicPackTests(unittest.TestCase):
             "outside-profile",
             "csv-import",
             "project-local",
-            "journal_tier",
+            "journal_priority",
+            "priority",
+            "review_status",
         ):
             self.assertIn(term, corpus)
 

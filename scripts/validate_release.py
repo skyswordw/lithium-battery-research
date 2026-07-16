@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
-EXPECTED_VERSION = "0.4.4"
+EXPECTED_VERSION = "0.4.5"
 UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
 UPSTREAM_READER_COMMIT = "3f03388dc4c183ec0acc92176fcbf3f9b504041e"
 UPSTREAM_READER_HASH_MANIFEST_SHA256 = "fadd4f779d548c0503f0671d0c9671b5b9f2ec6f100fcf379691c0161db60e28"
@@ -118,13 +118,21 @@ def validate_plugin() -> None:
 
 
 def validate_profile() -> None:
+    with (PLUGIN / "shared" / "journal-pool-2025.2.csv").open(encoding="utf-8", newline="") as handle:
+        current_rows = list(csv.DictReader(handle))
+    current_active = [row for row in current_rows if row.get("active") == "true"]
+    default = [row for row in current_active if row.get("priority") == "default"]
+    preferred = [row for row in current_active if row.get("priority") == "preferred"]
+    if (len(current_active), len(default), len(preferred)) != (51, 51, 0):
+        fail("current journal profile must contain 51 flat default journals")
+
     with (PLUGIN / "shared" / "journal-pool.csv").open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     active = [row for row in rows if row.get("active") == "true"]
     strict = [row for row in active if row.get("journal_tier") == "strict"]
     supplement = [row for row in active if row.get("journal_tier") == "supplement"]
     if (len(active), len(strict), len(supplement)) != (51, 43, 8):
-        fail("journal profile counts must be 51 total, 43 strict, and 8 supplement")
+        fail("legacy journal profile counts must remain 51 total, 43 strict, and 8 supplement")
 
 
 def validate_privacy() -> None:

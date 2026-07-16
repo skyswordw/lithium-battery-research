@@ -95,7 +95,7 @@
         "journal_pool_file": {"type": "string", "pattern": "^[^/\\\\]+\\.csv$"},
         "candidate_label": {"type": "string", "minLength": 1},
         "filter_mode": {"enum": ["hard", "ranking-only"]},
-        "review_status": {"enum": ["reviewed", "unreviewed"]},
+        "review_status": {"enum": ["reviewed", "partial", "unreviewed"]},
         "pending_count": {"type": "integer", "minimum": 0},
         "expected_counts": {
           "type": "object",

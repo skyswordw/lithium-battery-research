@@ -50,7 +50,9 @@ Internally, these commands persist the confirmed scope in `search-protocol.json`
 
 On first use, explain that the bundled 51-journal lithium-battery priority range is a generic, static starting point and recommend review. Offer four direct choices: quick topic review, full list, temporarily use the range for ranking, or import an existing list.
 
-Load [references/workflows/journal-range-review.md](references/workflows/journal-range-review.md) for journal management. The planned Finder integration uses the separate `finder.py journals init / status / add / set / import / review / preview / apply / export` lifecycle. Until those commands are integrated, use `scripts/journal_review_html.py` only to render a prepared journal-review CSV; do not imply that the planned commands already exist.
+Load [references/workflows/journal-range-review.md](references/workflows/journal-range-review.md) for journal management. Use the implemented `finder.py journals init / status / add / set / import / review / preview / apply / export` lifecycle. It stores project configuration under the current project's `.lithium-battery-research/journals/` directory; do not expose that internal path unless the researcher asks for implementation details.
+
+Do not run `apply` without the researcher's explicit approval after preview. A project profile is immutable once applied. New searches prefer an explicit profile supplied for that search, then the latest applied project profile, then the bundled flat default.
 
 The review page is a standalone offline file. It must not use a server, network assets, local storage, cookies, credentials, or researcher identity. `prefer` affects ordering only. Journal range is not evidence strength, and `remove` under `ranking-only` does not guarantee that a journal's papers will be absent.
 

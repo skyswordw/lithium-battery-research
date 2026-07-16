@@ -23,6 +23,7 @@ import journal_profile
 
 WORKSPACE_RELATIVE = Path(".lithium-battery-research") / "journals"
 STATE_FILENAME = "workspace.json"
+ACTIVE_PROFILE_FILENAME = "active-profile.json"
 WORKSPACE_SCHEMA_VERSION = "1.0"
 DECISIONS = ("keep", "prefer", "remove", "pending")
 PRIORITIES = ("default", "preferred")
@@ -44,6 +45,15 @@ class JournalWorkspaceError(ValueError):
 
 def _clean(value: Any) -> str:
     return " ".join(str(value or "").split())
+
+
+def _safe_user_text(value: Any, *, field: str) -> str:
+    text = _clean(value)
+    if len(text) > MAX_CELL_LENGTH:
+        raise JournalWorkspaceError(f"{field} is too long")
+    if text.startswith(("=", "+", "-", "@")):
+        raise JournalWorkspaceError(f"{field} contains unsafe spreadsheet text")
+    return text
 
 
 def _canonical_json(value: Any) -> str:
@@ -236,12 +246,17 @@ def workspace_status(
         unresolved += entry["identity_status"] != "resolved"
     pending = decisions["pending"]
     complete = pending == 0 and unresolved == 0
+    changed = any(
+        entry["decision"] != "pending" or entry.get("origin") in {"project", "import"}
+        for entry in state["entries"]
+    )
+    review_status = "reviewed" if complete else ("partial" if changed else "unreviewed")
     result: dict[str, Any] = {
         "initialized": True,
         "journal_count": len(state["entries"]),
         "decision_counts": decisions,
         "unresolved_count": unresolved,
-        "review_status": "reviewed" if complete else "unreviewed",
+        "review_status": review_status,
         "hard_mode_available": complete,
     }
     if include_provenance:
@@ -319,7 +334,10 @@ def add_journal(
 ) -> dict[str, Any]:
     """Add one journal; incomplete or conflicting identity remains pending."""
 
-    if not _clean(journal) and not _clean(issn):
+    journal = _safe_user_text(journal, field="journal")
+    issn = _safe_user_text(issn, field="ISSN")
+    topic_tags = _safe_user_text(topic_tags, field="topic tags")
+    if not journal and not issn:
         raise JournalWorkspaceError("journal or ISSN is required")
     if priority not in PRIORITIES:
         raise JournalWorkspaceError("priority must be default or preferred")
@@ -347,7 +365,7 @@ def add_journal(
         "issn": normalized_issn,
         "priority": priority,
         "active": "true",
-        "topic_tags": _clean(topic_tags) or "unclassified",
+        "topic_tags": topic_tags or "unclassified",
         "origin": "project",
         "decision": "pending",
         "reason": "",
@@ -377,6 +395,7 @@ def set_decision(
         raise JournalWorkspaceError("pending preserves prior priority")
     if decision == "prefer" and priority not in {None, "preferred"}:
         raise JournalWorkspaceError("prefer requires preferred priority")
+    reason = _safe_user_text(reason, field="reason")
     state = _load_state(project_root)
     index = _find_entry(state["entries"], journal=journal, issn=issn)
     if index is None:
@@ -385,7 +404,7 @@ def set_decision(
     if entry["identity_status"] != "resolved" and decision != "pending":
         raise JournalWorkspaceError("unresolved journal identity must remain pending")
     entry["decision"] = decision
-    entry["reason"] = _clean(reason)
+    entry["reason"] = reason
     if decision == "prefer":
         entry["priority"] = "preferred"
         entry["active"] = "true"
@@ -657,7 +676,7 @@ def apply_profile(
         "review_due": review_due_date.isoformat(),
         "supersedes": state["base"]["profile_id"],
         "journal_pool_file": "journal-pool.csv",
-        "candidate_label": "Project journal profile",
+        "candidate_label": "项目自定义期刊范围",
         "filter_mode": filter_mode,
         "review_status": preview["review_status"],
         "pending_count": preview["pending_count"],
@@ -687,6 +706,21 @@ def apply_profile(
             child.unlink()
         target.rmdir()
         raise JournalWorkspaceError("generated project profile is invalid: " + "; ".join(errors))
+    try:
+        _write_json_atomic(
+            workspace_dir(project_root) / ACTIVE_PROFILE_FILENAME,
+            {
+                "schema_version": "1.0",
+                "profile_id": profile_id,
+                "profile_version": profile_version,
+                "profile_hash": snapshot.computed_hash,
+            },
+        )
+    except OSError:
+        for child in target.iterdir():
+            child.unlink()
+        target.rmdir()
+        raise
     return {
         "profile_id": profile_id,
         "profile_version": profile_version,
@@ -694,6 +728,56 @@ def apply_profile(
         "filter_mode": filter_mode,
         "journal_count": len(rows),
     }
+
+
+def latest_profile_descriptor(project_root: str | Path) -> Path | None:
+    """Return the latest valid immutable project profile, if one was applied."""
+
+    profiles_root = workspace_dir(project_root) / "profiles"
+    active_path = workspace_dir(project_root) / ACTIVE_PROFILE_FILENAME
+    if active_path.is_file():
+        try:
+            active = json.loads(active_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise JournalWorkspaceError("active project journal profile is unreadable") from exc
+        required = {"schema_version", "profile_id", "profile_version", "profile_hash"}
+        if not isinstance(active, Mapping) or set(active) != required or active.get("schema_version") != "1.0":
+            raise JournalWorkspaceError("active project journal profile pointer is invalid")
+        descriptor = (
+            profiles_root
+            / str(active["profile_id"])
+            / str(active["profile_version"])
+            / "journal-profile.json"
+        )
+        try:
+            snapshot = journal_profile.load_snapshot(descriptor)
+        except (OSError, journal_profile.JournalProfileError) as exc:
+            raise JournalWorkspaceError("active project journal profile is unavailable") from exc
+        if (
+            journal_profile.validate_snapshot(snapshot)
+            or snapshot.computed_hash != active["profile_hash"]
+            or snapshot.metadata.get("profile_id") != active["profile_id"]
+            or snapshot.metadata.get("profile_version") != active["profile_version"]
+        ):
+            raise JournalWorkspaceError("active project journal profile identity is invalid")
+        return descriptor
+    if not profiles_root.is_dir():
+        return None
+    candidates: list[tuple[tuple[int, int], str, Path]] = []
+    for descriptor in profiles_root.glob("*/*/journal-profile.json"):
+        try:
+            snapshot = journal_profile.load_snapshot(descriptor)
+            if journal_profile.validate_snapshot(snapshot):
+                continue
+            year, revision = str(snapshot.metadata["profile_version"]).split(".", 1)
+            candidates.append(
+                ((int(year), int(revision)), str(snapshot.metadata["profile_id"]), descriptor)
+            )
+        except (JournalWorkspaceError, journal_profile.JournalProfileError, KeyError, ValueError):
+            continue
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: (item[0], item[1]))[2]
 
 
 # Concise aliases for integrations that model the workspace as primitives.
