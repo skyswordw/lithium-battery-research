@@ -2,74 +2,135 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/lithium-battery-research/journal-profile.schema.json",
   "title": "Lithium battery journal profile metadata",
-  "type": "object",
-  "additionalProperties": false,
-  "required": [
-    "schema_version",
-    "profile_id",
-    "profile_version",
-    "as_of",
-    "review_due",
-    "supersedes",
-    "journal_pool_file",
-    "candidate_label",
-    "candidate_source_categories",
-    "expected_counts",
-    "profile_hash"
+  "oneOf": [
+    {"$ref": "#/$defs/profileV1"},
+    {"$ref": "#/$defs/profileV1_1"}
   ],
-  "properties": {
-    "schema_version": {
-      "const": "1.0"
-    },
-    "profile_id": {
+  "$defs": {
+    "profileId": {
       "type": "string",
       "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
     },
-    "profile_version": {
+    "profileVersion": {
       "type": "string",
       "pattern": "^[0-9]{4}\\.[0-9]+$"
     },
-    "as_of": {
-      "type": "string",
-      "format": "date"
-    },
-    "review_due": {
-      "type": "string",
-      "format": "date"
-    },
-    "supersedes": {
-      "type": ["string", "null"]
-    },
-    "journal_pool_file": {
-      "type": "string",
-      "pattern": "^[^/\\\\]+\\.csv$"
-    },
-    "candidate_label": {
-      "type": "string",
-      "minLength": 1
-    },
-    "candidate_source_categories": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["strict", "supplement"],
-      "properties": {
-        "strict": {"const": "neutral-core-candidate"},
-        "supplement": {"const": "neutral-engineering-candidate"}
-      }
-    },
-    "expected_counts": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["strict", "supplement", "active_total"],
-      "properties": {
-        "strict": {"type": "integer", "minimum": 0},
-        "supplement": {"type": "integer", "minimum": 0},
-        "active_total": {"type": "integer", "minimum": 1}
-      }
-    },
-    "profile_hash": {
+    "profileHash": {
       "type": "string",
       "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "profileV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "profile_id",
+        "profile_version",
+        "as_of",
+        "review_due",
+        "supersedes",
+        "journal_pool_file",
+        "candidate_label",
+        "candidate_source_categories",
+        "expected_counts",
+        "profile_hash"
+      ],
+      "properties": {
+        "schema_version": {"const": "1.0"},
+        "profile_id": {"$ref": "#/$defs/profileId"},
+        "profile_version": {"$ref": "#/$defs/profileVersion"},
+        "as_of": {"type": "string", "format": "date"},
+        "review_due": {"type": "string", "format": "date"},
+        "supersedes": {"type": ["string", "null"]},
+        "journal_pool_file": {"type": "string", "pattern": "^[^/\\\\]+\\.csv$"},
+        "candidate_label": {"type": "string", "minLength": 1},
+        "candidate_source_categories": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strict", "supplement"],
+          "properties": {
+            "strict": {"const": "neutral-core-candidate"},
+            "supplement": {"const": "neutral-engineering-candidate"}
+          }
+        },
+        "expected_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["strict", "supplement", "active_total"],
+          "properties": {
+            "strict": {"type": "integer", "minimum": 0},
+            "supplement": {"type": "integer", "minimum": 0},
+            "active_total": {"type": "integer", "minimum": 1}
+          }
+        },
+        "profile_hash": {"$ref": "#/$defs/profileHash"}
+      }
+    },
+    "profileV1_1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "profile_id",
+        "profile_version",
+        "as_of",
+        "review_due",
+        "supersedes",
+        "journal_pool_file",
+        "candidate_label",
+        "filter_mode",
+        "review_status",
+        "pending_count",
+        "expected_counts",
+        "provenance",
+        "profile_hash"
+      ],
+      "properties": {
+        "schema_version": {"const": "1.1"},
+        "profile_id": {"$ref": "#/$defs/profileId"},
+        "profile_version": {"$ref": "#/$defs/profileVersion"},
+        "as_of": {"type": "string", "format": "date"},
+        "review_due": {"type": "string", "format": "date"},
+        "supersedes": {"type": ["string", "null"]},
+        "journal_pool_file": {"type": "string", "pattern": "^[^/\\\\]+\\.csv$"},
+        "candidate_label": {"type": "string", "minLength": 1},
+        "filter_mode": {"enum": ["hard", "ranking-only"]},
+        "review_status": {"enum": ["reviewed", "unreviewed"]},
+        "pending_count": {"type": "integer", "minimum": 0},
+        "expected_counts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["default", "preferred", "active_total"],
+          "properties": {
+            "default": {"type": "integer", "minimum": 0},
+            "preferred": {"type": "integer", "minimum": 0},
+            "active_total": {"type": "integer", "minimum": 0}
+          }
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "base_profile_hash"],
+          "properties": {
+            "kind": {"enum": ["bundled-flattening", "project-review"]},
+            "base_profile_hash": {"$ref": "#/$defs/profileHash"},
+            "decisions_hash": {"$ref": "#/$defs/profileHash"},
+            "result_hash": {"$ref": "#/$defs/profileHash"}
+          },
+          "allOf": [
+            {
+              "if": {
+                "properties": {"kind": {"const": "project-review"}},
+                "required": ["kind"]
+              },
+              "then": {
+                "required": ["base_profile_hash", "decisions_hash", "result_hash"]
+              }
+            }
+          ]
+        },
+        "profile_hash": {"$ref": "#/$defs/profileHash"}
+      }
     }
   }
 }

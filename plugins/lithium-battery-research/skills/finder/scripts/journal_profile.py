@@ -23,7 +23,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 SHARED_DIR = Path(__file__).resolve().parents[3] / "shared"
 DEFAULT_PROFILE = SHARED_DIR / "journal-profile.json"
-PROFILE_SCHEMA_VERSION = "1.0"
+PROFILE_REGISTRY = SHARED_DIR / "journal-profile-registry.json"
+PROFILE_SCHEMA_VERSIONS = ("1.0", "1.1")
 PROFILE_PRESETS = ("core-top", "core-engineering", "broad-ranked", "custom")
 FILTER_MODES = ("hard", "ranking-only")
 LEGACY_PRESET_MAP = {
@@ -37,16 +38,19 @@ PRESET_POLICIES: dict[str, dict[str, Any]] = {
         "filter_mode": "hard",
         "candidate_label": "核心 Top（2025 大类一区候选）",
         "included_tiers": ("strict",),
+        "profile_selector": "legacy",
     },
     "core-engineering": {
         "filter_mode": "hard",
         "candidate_label": "核心工程（2025 大类一区/二区候选）",
         "included_tiers": ("strict", "supplement"),
+        "profile_selector": "legacy",
     },
     "broad-ranked": {
         "filter_mode": "ranking-only",
         "candidate_label": "宽范围检索（候选期刊层级仅用于排序）",
-        "included_tiers": ("strict", "supplement", "outside-profile"),
+        "included_tiers": ("preferred", "default", "outside-profile"),
+        "profile_selector": "default",
     },
 }
 
@@ -179,6 +183,14 @@ def compute_profile_hash(metadata: Mapping[str, Any], rows: Iterable[Mapping[str
     return PROFILE_HASH_PREFIX + digest
 
 
+def compute_rows_hash(rows: Iterable[Mapping[str, Any]]) -> str:
+    """Hash normalized rows independently of descriptor metadata."""
+
+    payload = canonical_profile_payload({}, rows)["journals"]
+    digest = hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+    return PROFILE_HASH_PREFIX + digest
+
+
 def _parse_date(value: Any, field: str, errors: list[str]) -> date | None:
     try:
         return date.fromisoformat(str(value))
@@ -194,19 +206,25 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
     metadata = snapshot.metadata
     if not metadata:
         return ["validation requires a JSON profile descriptor, not a bare CSV"]
-    required = {
+    schema_version = str(metadata.get("schema_version", ""))
+    common_required = {
         "schema_version", "profile_id", "profile_version", "as_of", "review_due",
         "supersedes", "journal_pool_file", "candidate_label",
-        "candidate_source_categories", "expected_counts", "profile_hash",
+        "expected_counts", "profile_hash",
     }
+    version_required = {
+        "1.0": {"candidate_source_categories"},
+        "1.1": {"filter_mode", "review_status", "pending_count", "provenance"},
+    }
+    required = common_required | version_required.get(schema_version, set())
     missing = sorted(required - set(metadata))
     extra = sorted(set(metadata) - required)
     if missing:
         errors.append(f"missing metadata fields: {', '.join(missing)}")
     if extra:
         errors.append(f"unexpected metadata fields: {', '.join(extra)}")
-    if metadata.get("schema_version") != PROFILE_SCHEMA_VERSION:
-        errors.append(f"schema_version must be {PROFILE_SCHEMA_VERSION}")
+    if schema_version not in PROFILE_SCHEMA_VERSIONS:
+        errors.append(f"schema_version must be one of {', '.join(PROFILE_SCHEMA_VERSIONS)}")
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", str(metadata.get("profile_id", ""))):
         errors.append("profile_id must use lowercase kebab-case")
     if not re.fullmatch(r"[0-9]{4}\.[0-9]+", str(metadata.get("profile_version", ""))):
@@ -222,14 +240,57 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
         errors.append("journal_pool_file must be a sibling CSV filename")
     if not _clean_text(metadata.get("candidate_label")):
         errors.append("candidate_label is required")
-    categories = metadata.get("candidate_source_categories")
-    if not isinstance(categories, Mapping) or set(categories) != {"strict", "supplement"}:
-        errors.append("candidate_source_categories must define strict and supplement")
+    if schema_version == "1.0":
+        categories = metadata.get("candidate_source_categories")
+        if not isinstance(categories, Mapping) or set(categories) != {"strict", "supplement"}:
+            errors.append("candidate_source_categories must define strict and supplement")
+        required_header = {
+            "journal", "issn", "journal_tier", "cas_zone_candidate",
+            "warning_status", "active", "topic_tags",
+        }
+        priority_field = "journal_tier"
+        allowed_priorities = {"strict", "supplement"}
+    else:
+        required_header = {"journal", "issn", "priority", "active", "topic_tags", "origin"}
+        priority_field = "priority"
+        allowed_priorities = {"default", "preferred"}
+        if metadata.get("filter_mode") not in FILTER_MODES:
+            errors.append("filter_mode must be hard or ranking-only")
+        if metadata.get("review_status") not in {"reviewed", "unreviewed"}:
+            errors.append("review_status must be reviewed or unreviewed")
+        pending_count = metadata.get("pending_count")
+        if not isinstance(pending_count, int) or isinstance(pending_count, bool) or pending_count < 0:
+            errors.append("pending_count must be a non-negative integer")
+        if metadata.get("review_status") == "reviewed" and pending_count != 0:
+            errors.append("reviewed profiles cannot contain pending items")
+        if metadata.get("filter_mode") == "hard" and (
+            metadata.get("review_status") != "reviewed" or pending_count != 0
+        ):
+            errors.append("hard profiles must be reviewed with no pending items")
+        provenance = metadata.get("provenance")
+        if not isinstance(provenance, Mapping):
+            errors.append("provenance must be an object")
+        else:
+            allowed_provenance = {
+                "kind", "base_profile_hash", "decisions_hash", "result_hash"
+            }
+            if set(provenance) - allowed_provenance:
+                errors.append("provenance contains unexpected fields")
+            if provenance.get("kind") not in {"bundled-flattening", "project-review"}:
+                errors.append("provenance.kind is invalid")
+            if provenance.get("kind") == "project-review" and not {
+                "base_profile_hash", "decisions_hash", "result_hash"
+            }.issubset(provenance):
+                errors.append("project-review provenance requires all identity hashes")
+            for field in ("base_profile_hash", "decisions_hash", "result_hash"):
+                value = provenance.get(field)
+                if value is not None and not re.fullmatch(r"sha256:[0-9a-f]{64}", str(value)):
+                    errors.append(f"provenance.{field} must be a sha256 hash")
+            if not provenance.get("base_profile_hash"):
+                errors.append("provenance.base_profile_hash is required")
+            if provenance.get("result_hash") and provenance.get("result_hash") != compute_rows_hash(snapshot.rows):
+                errors.append("provenance.result_hash does not match the journal rows")
 
-    required_header = {
-        "journal", "issn", "journal_tier", "cas_zone_candidate",
-        "warning_status", "active", "topic_tags",
-    }
     if set(snapshot.header) != required_header:
         errors.append("journal pool header does not match the neutral profile contract")
     seen_titles: set[str] = set()
@@ -238,7 +299,7 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
     for line_number, row in enumerate(snapshot.rows, start=2):
         title = normalize_title(row.get("journal"))
         issn = normalize_issn(row.get("issn"))
-        tier = row.get("journal_tier", "")
+        priority = row.get(priority_field, "")
         if not title:
             errors.append(f"line {line_number}: journal is required")
         elif title in seen_titles:
@@ -249,19 +310,31 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
         elif issn in seen_issns:
             errors.append(f"line {line_number}: duplicate ISSN {issn!r}")
         seen_issns.add(issn)
-        if tier not in {"strict", "supplement"}:
-            errors.append(f"line {line_number}: invalid journal_tier {tier!r}")
+        if priority not in allowed_priorities:
+            errors.append(f"line {line_number}: invalid {priority_field} {priority!r}")
         if row.get("active") not in {"true", "false"}:
             errors.append(f"line {line_number}: active must be true or false")
+        if schema_version == "1.1":
+            if not _clean_text(row.get("topic_tags")):
+                errors.append(f"line {line_number}: topic_tags is required")
+            if not _clean_text(row.get("origin")):
+                errors.append(f"line {line_number}: origin is required")
         if row.get("active") == "true":
-            active_counts[tier] += 1
+            active_counts[priority] += 1
             active_counts["active_total"] += 1
 
     expected = metadata.get("expected_counts")
     if not isinstance(expected, Mapping):
         errors.append("expected_counts must be an object")
     else:
-        for key in ("strict", "supplement", "active_total"):
+        count_fields = (
+            ("strict", "supplement", "active_total")
+            if schema_version == "1.0"
+            else ("default", "preferred", "active_total")
+        )
+        if set(expected) != set(count_fields):
+            errors.append("expected_counts fields do not match the profile schema")
+        for key in count_fields:
             if not isinstance(expected.get(key), int):
                 errors.append(f"expected_counts.{key} must be an integer")
             elif active_counts[key] != expected[key]:
@@ -277,6 +350,102 @@ def validate_snapshot(snapshot: ProfileSnapshot) -> list[str]:
     return errors
 
 
+def load_profile_registry(path: str | Path = PROFILE_REGISTRY) -> dict[str, Any]:
+    """Load and structurally validate the bundled profile registry."""
+
+    registry_path = Path(path).expanduser().resolve()
+    registry = load_json(registry_path)
+    if set(registry) != {"schema_version", "default", "profiles"}:
+        raise JournalProfileError("journal profile registry has unexpected fields")
+    if registry.get("schema_version") != "1.0":
+        raise JournalProfileError("journal profile registry schema_version must be 1.0")
+    default = registry.get("default")
+    profiles = registry.get("profiles")
+    if not isinstance(default, Mapping) or not isinstance(profiles, list) or not profiles:
+        raise JournalProfileError("journal profile registry is incomplete")
+    required = {"profile_id", "profile_version", "profile_hash", "descriptor_file"}
+    seen: set[tuple[str, str, str]] = set()
+    for entry in profiles:
+        if not isinstance(entry, Mapping) or set(entry) != required:
+            raise JournalProfileError("journal profile registry entry is invalid")
+        descriptor_file = str(entry.get("descriptor_file", ""))
+        if not descriptor_file or Path(descriptor_file).name != descriptor_file:
+            raise JournalProfileError("registry descriptor_file must be a sibling filename")
+        key = (
+            str(entry.get("profile_id", "")),
+            str(entry.get("profile_version", "")),
+            str(entry.get("profile_hash", "")),
+        )
+        if key in seen:
+            raise JournalProfileError("journal profile registry contains a duplicate snapshot")
+        seen.add(key)
+    if set(default) != {"profile_id", "profile_version", "profile_hash"}:
+        raise JournalProfileError("journal profile registry default is invalid")
+    default_key = (
+        str(default.get("profile_id", "")),
+        str(default.get("profile_version", "")),
+        str(default.get("profile_hash", "")),
+    )
+    if default_key not in seen:
+        raise JournalProfileError("journal profile registry default is not registered")
+    return registry
+
+
+def resolve_registered_snapshot(
+    *,
+    profile_id: Any | None = None,
+    profile_version: Any | None = None,
+    profile_hash: Any | None = None,
+    selector: str | None = None,
+) -> ProfileSnapshot:
+    """Resolve one immutable bundled snapshot by its confirmed identity."""
+
+    registry = load_profile_registry()
+    if selector == "default":
+        target = registry["default"]
+        profile_id = target["profile_id"]
+        profile_version = target["profile_version"]
+        profile_hash = target["profile_hash"]
+    elif selector == "legacy":
+        legacy = [item for item in registry["profiles"] if item["profile_version"] == "2025.1"]
+        if len(legacy) != 1:
+            raise JournalProfileError("legacy journal profile registration is ambiguous")
+        profile_id = legacy[0]["profile_id"]
+        profile_version = legacy[0]["profile_version"]
+        profile_hash = legacy[0]["profile_hash"]
+    elif selector is not None:
+        raise JournalProfileError(f"unknown registered profile selector: {selector}")
+
+    criteria = {
+        "profile_id": _clean_text(profile_id),
+        "profile_version": _clean_text(profile_version),
+        "profile_hash": _clean_text(profile_hash),
+    }
+    if not any(criteria.values()):
+        raise JournalProfileError("registered profile identity is required")
+    matches = [
+        entry
+        for entry in registry["profiles"]
+        if all(not value or entry[field] == value for field, value in criteria.items())
+    ]
+    if len(matches) != 1:
+        raise JournalProfileError("confirmed journal profile is not registered")
+    entry = matches[0]
+    snapshot = load_snapshot(PROFILE_REGISTRY.parent / entry["descriptor_file"])
+    errors = validate_snapshot(snapshot)
+    if errors:
+        raise JournalProfileError("invalid registered journal profile: " + "; ".join(errors))
+    actual = (
+        snapshot.metadata.get("profile_id"),
+        snapshot.metadata.get("profile_version"),
+        snapshot.computed_hash,
+    )
+    expected = (entry["profile_id"], entry["profile_version"], entry["profile_hash"])
+    if actual != expected:
+        raise JournalProfileError("registered journal profile identity does not match its snapshot")
+    return snapshot
+
+
 def normalize_journal_preset(value: Any) -> str:
     preset = _clean_text(value).casefold() or "broad-ranked"
     preset = LEGACY_PRESET_MAP.get(preset, preset)
@@ -287,12 +456,8 @@ def normalize_journal_preset(value: Any) -> str:
     return preset
 
 
-def _valid_bundled_snapshot() -> ProfileSnapshot:
-    snapshot = load_snapshot(DEFAULT_PROFILE)
-    errors = validate_snapshot(snapshot)
-    if errors:
-        raise JournalProfileError("invalid bundled journal profile: " + "; ".join(errors))
-    return snapshot
+def _valid_bundled_snapshot(selector: str = "default") -> ProfileSnapshot:
+    return resolve_registered_snapshot(selector=selector)
 
 
 def resolve_journal_scope(
@@ -314,6 +479,17 @@ def resolve_journal_scope(
         if errors:
             raise JournalProfileError("invalid custom journal profile: " + "; ".join(errors))
         metadata = snapshot.metadata
+        if (
+            filter_mode == "hard"
+            and metadata.get("schema_version") == "1.1"
+            and (
+                metadata.get("review_status") != "reviewed"
+                or metadata.get("pending_count") != 0
+            )
+        ):
+            raise JournalProfileError(
+                "hard custom profiles must be reviewed with no pending items"
+            )
         scope = {
             "preset": normalized,
             "profile_id": metadata["profile_id"],
@@ -335,7 +511,7 @@ def resolve_journal_scope(
         raise JournalProfileError(
             f"{normalized} fixes filter_mode={policy['filter_mode']}; override is not allowed"
         )
-    snapshot = _valid_bundled_snapshot()
+    snapshot = _valid_bundled_snapshot(policy["profile_selector"])
     metadata = snapshot.metadata
     return {
         "preset": normalized,
@@ -358,9 +534,16 @@ def profile_rows_for_scope(scope: Mapping[str, Any]) -> tuple[dict[str, str], ..
         if snapshot.computed_hash != scope.get("custom_profile_hash"):
             raise JournalProfileError("custom profile content changed after protocol confirmation")
         return snapshot.rows
-    snapshot = _valid_bundled_snapshot()
-    if snapshot.computed_hash != scope.get("profile_hash"):
-        raise JournalProfileError("bundled profile changed after protocol confirmation")
+    try:
+        snapshot = resolve_registered_snapshot(
+            profile_id=scope.get("profile_id"),
+            profile_version=scope.get("profile_version"),
+            profile_hash=scope.get("profile_hash"),
+        )
+    except JournalProfileError as exc:
+        raise JournalProfileError(
+            "bundled profile changed after protocol confirmation or is not registered"
+        ) from exc
     return snapshot.rows
 
 
@@ -386,17 +569,28 @@ def classify_journal(
             "manual_review": True,
         }
     match = title_match or issn_match
-    membership = match.get("journal_tier", "outside-profile") if match else "outside-profile"
+    membership = (
+        match.get("journal_tier") or match.get("priority") or "outside-profile"
+        if match
+        else "outside-profile"
+    )
     if preset == "core-top":
         included = membership == "strict"
     elif preset in {"core-engineering", "custom"} and scope.get("filter_mode") == "hard":
         included = match is not None
     else:
         included = True
+    ranking = {
+        "strict": 0,
+        "preferred": 0,
+        "supplement": 1,
+        "default": 1,
+        "outside-profile": 2,
+    }
     return {
         "membership": membership,
         "included_by_scope": included,
-        "ranking_priority": {"strict": 0, "supplement": 1, "outside-profile": 2}[membership],
+        "ranking_priority": ranking[membership],
         "reason_code": "journal-profile-match" if match else "outside-journal-profile",
         "manual_review": False,
     }
@@ -508,11 +702,28 @@ def profile_status(snapshot: ProfileSnapshot, *, today: date | None = None) -> d
             due = date.fromisoformat(str(snapshot.metadata.get("review_due")))
         except ValueError:
             pass
+    priority_field = (
+        "journal_tier" if snapshot.metadata.get("schema_version") == "1.0" else "priority"
+    )
     counts = Counter(
-        row.get("journal_tier", "")
+        row.get(priority_field, "")
         for row in snapshot.rows
         if row.get("active", "true") == "true"
     )
+    if snapshot.metadata.get("schema_version") == "1.0":
+        active_counts = {
+            "strict": counts["strict"],
+            "supplement": counts["supplement"],
+            "active_total": counts["strict"] + counts["supplement"],
+        }
+        review_status = "reviewed"
+    else:
+        active_counts = {
+            "default": counts["default"],
+            "preferred": counts["preferred"],
+            "active_total": counts["default"] + counts["preferred"],
+        }
+        review_status = snapshot.metadata.get("review_status")
     return {
         "valid": not errors,
         "errors": errors,
@@ -520,14 +731,13 @@ def profile_status(snapshot: ProfileSnapshot, *, today: date | None = None) -> d
         "profile_version": snapshot.metadata.get("profile_version"),
         "as_of": snapshot.metadata.get("as_of"),
         "review_due": snapshot.metadata.get("review_due"),
-        "review_status": "review-due" if due and current > due else "current",
+        "review_status": review_status,
+        "maintenance_status": "review-due" if due and current > due else "current",
         "profile_hash": snapshot.computed_hash,
         "stored_profile_hash": snapshot.metadata.get("profile_hash"),
-        "active_counts": {
-            "strict": counts["strict"],
-            "supplement": counts["supplement"],
-            "active_total": counts["strict"] + counts["supplement"],
-        },
+        "active_counts": active_counts,
+        "filter_mode": snapshot.metadata.get("filter_mode"),
+        "pending_count": snapshot.metadata.get("pending_count", 0),
         "candidate_source_categories": snapshot.metadata.get("candidate_source_categories"),
     }
 

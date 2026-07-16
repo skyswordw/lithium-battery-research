@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -18,17 +19,41 @@ SPEC.loader.exec_module(journal_profile)
 
 
 class JournalProfileV042Tests(unittest.TestCase):
-    def test_bundled_profile_is_valid_and_hashes_43_plus_8(self) -> None:
+    def test_new_default_is_valid_flattened_and_unreviewed(self) -> None:
         snapshot = journal_profile.load_snapshot()
         self.assertEqual([], journal_profile.validate_snapshot(snapshot))
         status = journal_profile.profile_status(snapshot)
         self.assertTrue(status["valid"])
         self.assertEqual(
-            {"strict": 43, "supplement": 8, "active_total": 51},
+            {"default": 51, "preferred": 0, "active_total": 51},
             status["active_counts"],
         )
+        self.assertEqual("1.1", snapshot.metadata["schema_version"])
+        self.assertEqual("unreviewed", status["review_status"])
+        self.assertEqual("ranking-only", status["filter_mode"])
         self.assertEqual(snapshot.metadata["profile_hash"], snapshot.computed_hash)
         self.assertEqual("2025-12-31", status["as_of"])
+
+    def test_legacy_snapshot_bytes_and_identity_are_registered(self) -> None:
+        shared = SCRIPT.parents[3] / "shared"
+        descriptor = shared / "journal-profile-2025.1.json"
+        pool = shared / "journal-pool.csv"
+        self.assertEqual(
+            "1031c4884a0aeb7fd8996b021e7256e81485136f1421bfa610fa14ad28d6f01b",
+            hashlib.sha256(descriptor.read_bytes()).hexdigest(),
+        )
+        self.assertEqual(
+            "205ca4947f15fa36a1c309212fa98a1ab2f094dd01de587c65d95a137a53f2fc",
+            hashlib.sha256(pool.read_bytes()).hexdigest(),
+        )
+        legacy = journal_profile.resolve_registered_snapshot(
+            profile_id="lithium-battery-neutral-journals-2025",
+            profile_version="2025.1",
+            profile_hash="sha256:2af0a790639d2d2e56becdace5051327cc305c56116983cff2b07694899c979a",
+        )
+        self.assertEqual([], journal_profile.validate_snapshot(legacy))
+        self.assertEqual(43, sum(row["journal_tier"] == "strict" for row in legacy.rows))
+        self.assertEqual(8, sum(row["journal_tier"] == "supplement" for row in legacy.rows))
 
     def test_presets_have_exact_protocol_fields_and_legacy_mappings(self) -> None:
         expected_keys = {
@@ -45,7 +70,9 @@ class JournalProfileV042Tests(unittest.TestCase):
         self.assertEqual("core-engineering", engineering["preset"])
         self.assertEqual("hard", engineering["filter_mode"])
         self.assertEqual("ranking-only", broad["filter_mode"])
-        self.assertEqual(core_top["profile_hash"], broad["profile_hash"])
+        self.assertEqual("2025.1", core_top["profile_version"])
+        self.assertEqual("2025.2", broad["profile_version"])
+        self.assertNotEqual(core_top["profile_hash"], broad["profile_hash"])
 
     def test_core_and_broad_scope_membership_behavior(self) -> None:
         strict = {"journal": "Applied Energy", "issn": "0306-2619"}
@@ -66,6 +93,12 @@ class JournalProfileV042Tests(unittest.TestCase):
         )
 
         broad = journal_profile.resolve_journal_scope("broad-ranked")
+        preferred_scope = dict(broad)
+        preferred = journal_profile.classify_journal(
+            preferred_scope, journal="Nature Energy", issn="2058-7546"
+        )
+        self.assertEqual("default", preferred["membership"])
+        self.assertEqual(1, preferred["ranking_priority"])
         outside_result = journal_profile.classify_journal(broad, **outside)
         self.assertTrue(outside_result["included_by_scope"])
         self.assertEqual("outside-profile", outside_result["membership"])
@@ -106,6 +139,49 @@ class JournalProfileV042Tests(unittest.TestCase):
             self.assertEqual(scope["profile_hash"], scope["custom_profile_hash"])
             self.assertEqual("ranking-only", scope["filter_mode"])
             self.assertEqual([], journal_profile.validate_snapshot(journal_profile.load_snapshot(descriptor)))
+
+    def test_legacy_custom_hard_profile_remains_compatible(self) -> None:
+        legacy = SCRIPT.parents[3] / "shared" / "journal-profile-2025.1.json"
+        scope = journal_profile.resolve_journal_scope(
+            "custom", custom_profile_path=legacy, filter_mode="hard"
+        )
+        self.assertTrue(
+            journal_profile.classify_journal(
+                scope, journal="Applied Thermal Engineering", issn="1359-4311"
+            )["included_by_scope"]
+        )
+
+    def test_v1_1_hard_custom_requires_reviewed_without_pending(self) -> None:
+        bundled = journal_profile.load_snapshot()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pool = root / "pool.csv"
+            descriptor = root / "profile.json"
+            with pool.open("w", encoding="utf-8", newline="") as handle:
+                writer = csv.DictWriter(handle, fieldnames=bundled.header)
+                writer.writeheader()
+                writer.writerows(bundled.rows)
+            metadata = dict(bundled.metadata)
+            metadata.update({
+                "profile_id": "project-reviewed-journals",
+                "profile_version": "2026.1",
+                "journal_pool_file": pool.name,
+                "profile_hash": "",
+            })
+            metadata["profile_hash"] = journal_profile.compute_profile_hash(metadata, bundled.rows)
+            descriptor.write_text(json.dumps(metadata), encoding="utf-8")
+            with self.assertRaisesRegex(journal_profile.JournalProfileError, "reviewed"):
+                journal_profile.resolve_journal_scope(
+                    "custom", custom_profile_path=descriptor, filter_mode="hard"
+                )
+
+            metadata["review_status"] = "reviewed"
+            metadata["profile_hash"] = journal_profile.compute_profile_hash(metadata, bundled.rows)
+            descriptor.write_text(json.dumps(metadata), encoding="utf-8")
+            scope = journal_profile.resolve_journal_scope(
+                "custom", custom_profile_path=descriptor, filter_mode="hard"
+            )
+            self.assertEqual("hard", scope["filter_mode"])
 
     def test_profile_content_change_invalidates_bound_scope(self) -> None:
         scope = journal_profile.resolve_journal_scope("core-top")
