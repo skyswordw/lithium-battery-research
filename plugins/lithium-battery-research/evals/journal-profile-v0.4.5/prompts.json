@@ -1,0 +1,65 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.5",
+  "skill": "finder",
+  "mode": "journal-profile",
+  "language": "zh-CN",
+  "prompts": [
+    {
+      "id": "first-use-review-recommendation",
+      "prompt": "请根据提供的首次使用背景，说明在当前网络条件下如何介绍期刊范围、复核时间和可选的后续操作。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "skip-review-ranking-only",
+      "prompt": "用户选择暂不复核，并希望继续处理当前候选。请根据材料说明这次配置下的范围、排序和后续处理方式。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "single-journal-identity",
+      "prompt": "请分别处理材料中的单条期刊新增记录，比较精确匹配、重复提交和身份信息不一致时应向研究者展示什么。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "complete-review-pending-hard-rejection",
+      "prompt": "请完成一轮期刊范围复核，覆盖全部变更和仍待决定的项目，并说明在不同筛选模式下如何呈现当前状态。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "csv-import-reviewed-hard-custom",
+      "prompt": "请从提供的 CSV 内容建立一个自定义期刊范围，并根据复核记录说明当前配置与后续使用边界。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "baseline-mutation-stale-confirmation",
+      "prompt": "请比较基础配置变更前后的可见信息，处理一次已有确认记录再次被使用的场景，并说明需要重新确认的上下文。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "ranking-only-outside-profile-retention",
+      "prompt": "请整理给定的候选论文，说明期刊范围标识、排序与结果去向之间的关系。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    },
+    {
+      "id": "project-local-isolation-import-export-privacy",
+      "prompt": "请检查两个项目之间的期刊配置导入、导出和隔离边界，并说明公开交换内容与不应随配置流转的信息类别。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/journal-profile-v0.4.5/fixtures.json"
+      ]
+    }
+  ]
+}

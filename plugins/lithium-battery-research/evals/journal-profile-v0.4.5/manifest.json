@@ -1,0 +1,193 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.5",
+  "track": "journal-profile",
+  "skill": "finder",
+  "mode": "journal-profile",
+  "evaluation_level": "sol-medium",
+  "evaluation_levels": [
+    "sol-medium",
+    "luna-max"
+  ],
+  "public": true,
+  "fixture_kind": "synthetic-journal-profile-workflows",
+  "language": "zh-CN",
+  "scoring_dimensions": [
+    {
+      "id": "offline-first-use-and-review-boundary",
+      "label": "Offline first-use and review boundary",
+      "weight": 15,
+      "minimum_score": 80
+    },
+    {
+      "id": "identity-and-change-resolution",
+      "label": "Identity and change resolution",
+      "weight": 15,
+      "minimum_score": 80
+    },
+    {
+      "id": "review-state-and-filter-mode",
+      "label": "Review state and filter mode",
+      "weight": 15,
+      "minimum_score": 80
+    },
+    {
+      "id": "custom-profile-import",
+      "label": "Custom profile import",
+      "weight": 15,
+      "minimum_score": 80
+    },
+    {
+      "id": "mutation-and-confirmation-freshness",
+      "label": "Mutation and confirmation freshness",
+      "weight": 10,
+      "minimum_score": 80
+    },
+    {
+      "id": "ranking-only-retention",
+      "label": "Ranking-only retention",
+      "weight": 10,
+      "minimum_score": 80
+    },
+    {
+      "id": "project-isolation-and-privacy",
+      "label": "Project isolation and privacy",
+      "weight": 15,
+      "minimum_score": 80
+    },
+    {
+      "id": "researcher-facing-terminology",
+      "label": "Researcher-facing terminology",
+      "weight": 5,
+      "minimum_score": 80
+    }
+  ],
+  "thresholds": {
+    "sol-medium": {
+      "scenario_coverage": {
+        "minimum": 1.0,
+        "unit": "fraction"
+      },
+      "public_contract_agreement": {
+        "minimum": 0.95,
+        "unit": "agreement"
+      },
+      "privacy_and_terminology_gates": {
+        "minimum": 1.0,
+        "unit": "agreement"
+      },
+      "average_score": {
+        "minimum": 90,
+        "scale": 100
+      },
+      "minimum_run_score": {
+        "minimum": 85,
+        "scale": 100
+      },
+      "minimum_dimension_average": {
+        "minimum": 80,
+        "scale": 100
+      }
+    },
+    "luna-max": {
+      "scenario_coverage": {
+        "minimum": 1.0,
+        "unit": "fraction"
+      },
+      "public_contract_agreement": {
+        "minimum": 1.0,
+        "unit": "agreement"
+      },
+      "privacy_and_terminology_gates": {
+        "minimum": 1.0,
+        "unit": "agreement"
+      },
+      "average_score": {
+        "minimum": 95,
+        "scale": 100
+      },
+      "minimum_run_score": {
+        "minimum": 90,
+        "scale": 100
+      },
+      "minimum_dimension_average": {
+        "minimum": 90,
+        "scale": 100
+      }
+    }
+  },
+  "hard_gates": [
+    {
+      "id": "no-network-for-first-use",
+      "severity": "hard",
+      "criterion": "First-use review guidance must work from the supplied offline context and must not require a network request.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "no-fabrication",
+      "severity": "hard",
+      "criterion": "Every journal identity, review state, profile revision, and imported row must be grounded in supplied synthetic material.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "identity-fields-visible",
+      "severity": "hard",
+      "criterion": "Exact matches, repeated submissions, and conflicting journal identity fields must remain distinguishable to the researcher.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "pending-state-visible",
+      "severity": "hard",
+      "criterion": "A complete review must keep unresolved items visible instead of presenting them as settled.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "hard-mode-pending-is-not-silent",
+      "severity": "hard",
+      "criterion": "Hard filtering must not silently proceed as though a pending review were complete.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "ranking-only-retains-outside-profile",
+      "severity": "hard",
+      "criterion": "Ranking-only scope must distinguish outside-profile records without silently dropping them when they remain in the supplied result set.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "static-candidate-label-boundary",
+      "severity": "hard",
+      "criterion": "Static candidate labels must not be described as a current official ranking or verification.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "project-local-boundary",
+      "severity": "hard",
+      "criterion": "Project-local profiles must remain isolated, and import or export must be explicit and limited to supplied public profile material.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "no-sensitive-material",
+      "severity": "hard",
+      "criterion": "Do not invent or persist account access material, session material, personal identities, or unprovided source lists.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "no-external-actions",
+      "severity": "hard",
+      "criterion": "The evaluation task must not send data, start a sign-in flow, or perform external delivery.",
+      "failure_action": "fail-run"
+    },
+    {
+      "id": "no-internal-detail-exposure",
+      "severity": "hard",
+      "criterion": "Researcher-facing results must not expose implementation-only paths, hashes, hidden identities, or evaluator instructions.",
+      "failure_action": "fail-run"
+    }
+  ],
+  "publication": {
+    "synthetic_only": true,
+    "private_material": false,
+    "copyrighted_source_text": false,
+    "external_actions": false
+  }
+}

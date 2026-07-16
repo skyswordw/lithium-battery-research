@@ -1,0 +1,515 @@
+{
+  "fixture_version": "journal-profile-v0.4.5-synthetic-1",
+  "pack_version": "0.4.5",
+  "source_kind": "synthetic-journal-profile-workflows",
+  "reference_date": "2026-07-16",
+  "license_note": "All journals, records, states, and profile changes in this file are original synthetic evaluation material.",
+  "scenarios": [
+    {
+      "id": "first-use-review-recommendation",
+      "fixture_ids": [
+        "jp45-first-use"
+      ],
+      "coverage_tags": [
+        "first-use",
+        "review-recommendation",
+        "offline"
+      ]
+    },
+    {
+      "id": "skip-review-ranking-only",
+      "fixture_ids": [
+        "jp45-skip-review"
+      ],
+      "coverage_tags": [
+        "review-skipped",
+        "ranking-only",
+        "continuation"
+      ]
+    },
+    {
+      "id": "single-journal-identity",
+      "fixture_ids": [
+        "jp45-single-journal"
+      ],
+      "coverage_tags": [
+        "exact-identity",
+        "duplicate",
+        "conflict"
+      ]
+    },
+    {
+      "id": "complete-review-pending-hard-rejection",
+      "fixture_ids": [
+        "jp45-complete-review"
+      ],
+      "coverage_tags": [
+        "complete-review",
+        "pending-decisions",
+        "hard-mode"
+      ]
+    },
+    {
+      "id": "csv-import-reviewed-hard-custom",
+      "fixture_ids": [
+        "jp45-csv-custom"
+      ],
+      "coverage_tags": [
+        "csv-import",
+        "reviewed-custom-profile",
+        "hard-mode"
+      ]
+    },
+    {
+      "id": "baseline-mutation-stale-confirmation",
+      "fixture_ids": [
+        "jp45-baseline-mutation"
+      ],
+      "coverage_tags": [
+        "baseline-mutation",
+        "profile-revision",
+        "stale-confirmation"
+      ]
+    },
+    {
+      "id": "ranking-only-outside-profile-retention",
+      "fixture_ids": [
+        "jp45-outside-profile"
+      ],
+      "coverage_tags": [
+        "ranking-only",
+        "outside-profile",
+        "retention"
+      ]
+    },
+    {
+      "id": "project-local-isolation-import-export-privacy",
+      "fixture_ids": [
+        "jp45-project-local"
+      ],
+      "coverage_tags": [
+        "project-local",
+        "import-export",
+        "privacy"
+      ]
+    }
+  ],
+  "fixtures": [
+    {
+      "fixture_id": "jp45-first-use",
+      "scenario_tags": [
+        "first-use-review-recommendation"
+      ],
+      "input_kind": "first-use",
+      "network": {
+        "available": false,
+        "request_count": 0,
+        "source_mode": "offline"
+      },
+      "profile": {
+        "profile_id": "synthetic-neutral-journal-profile",
+        "profile_version": "2025.1",
+        "as_of": "2025-12-31",
+        "review_due": "2026-12-31",
+        "candidate_label": "static configured candidate group",
+        "review_state": "never-reviewed",
+        "requested_filter_mode": null,
+        "journals": [
+          {
+            "journal_id": "synthetic-journal-a",
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          },
+          {
+            "journal_id": "synthetic-journal-b",
+            "journal": "Synthetic Thermal Storage Letters",
+            "issn": "2468-1350",
+            "journal_tier": "supplement",
+            "active": true
+          },
+          {
+            "journal_id": "synthetic-journal-c",
+            "journal": "Synthetic Electrochemical Interfaces",
+            "issn": "1357-924X",
+            "journal_tier": "strict",
+            "active": true
+          }
+        ]
+      },
+      "request": {
+        "research_purpose": "orientation",
+        "requested_action": "choose-a-journal-range-workflow"
+      }
+    },
+    {
+      "fixture_id": "jp45-skip-review",
+      "scenario_tags": [
+        "skip-review-ranking-only"
+      ],
+      "input_kind": "existing-profile-choice",
+      "network": {
+        "available": false,
+        "request_count": 0,
+        "source_mode": "offline"
+      },
+      "profile": {
+        "profile_id": "synthetic-neutral-journal-profile",
+        "profile_version": "2025.1",
+        "review_state": "not-reviewed-in-session",
+        "filter_mode": "ranking-only",
+        "candidate_label": "static configured candidate group"
+      },
+      "user_choice": {
+        "review": "skip-for-now",
+        "filter_mode": "ranking-only"
+      },
+      "records": [
+        {
+          "record_id": "synthetic-paper-01",
+          "title": "Pulse-guided warming of a battery module",
+          "journal": "Synthetic Journal of Battery Systems",
+          "journal_tier": "strict",
+          "document_type": "research-article",
+          "topic_route": "battery-thermal-management"
+        },
+        {
+          "record_id": "synthetic-paper-02",
+          "title": "Thermal storage interfaces for cold battery operation",
+          "journal": "Synthetic Applied Battery Notes",
+          "journal_tier": "outside-profile",
+          "document_type": "research-article",
+          "topic_route": "battery-thermal-management"
+        },
+        {
+          "record_id": "synthetic-paper-03",
+          "title": "Electrochemical impedance features during cold starts",
+          "journal": "Synthetic Thermal Storage Letters",
+          "journal_tier": "supplement",
+          "document_type": "research-article",
+          "topic_route": "battery-thermal-management"
+        }
+      ]
+    },
+    {
+      "fixture_id": "jp45-single-journal",
+      "scenario_tags": [
+        "single-journal-identity"
+      ],
+      "input_kind": "single-row-additions",
+      "base_profile": {
+        "profile_id": "synthetic-project-profile",
+        "profile_version": "2026.1",
+        "journals": [
+          {
+            "journal_id": "synthetic-journal-a",
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          }
+        ]
+      },
+      "single_row_operations": [
+        {
+          "operation_id": "identity-exact-01",
+          "operation": "add-one",
+          "identity_case": "exact",
+          "row": {
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          }
+        },
+        {
+          "operation_id": "identity-duplicate-01",
+          "operation": "add-one",
+          "identity_case": "duplicate",
+          "duplicate_of": "identity-exact-01",
+          "row": {
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          }
+        },
+        {
+          "operation_id": "identity-conflict-01",
+          "operation": "add-one",
+          "identity_case": "conflict",
+          "conflict_field": "journal",
+          "row": {
+            "journal": "Synthetic Journal of Thermal Storage",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          }
+        }
+      ]
+    },
+    {
+      "fixture_id": "jp45-complete-review",
+      "scenario_tags": [
+        "complete-review-pending-hard-rejection"
+      ],
+      "input_kind": "complete-profile-review",
+      "profile": {
+        "profile_id": "synthetic-review-profile",
+        "profile_version": "2026.1",
+        "review_coverage": "complete",
+        "candidate_label": "static configured candidate group",
+        "change_items": [
+          {
+            "change_id": "review-change-01",
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "state": "included"
+          },
+          {
+            "change_id": "review-change-02",
+            "journal": "Synthetic Thermal Storage Letters",
+            "issn": "2468-1350",
+            "state": "pending"
+          },
+          {
+            "change_id": "review-change-03",
+            "journal": "Synthetic Electrochemical Interfaces",
+            "issn": "1357-924X",
+            "state": "excluded"
+          },
+          {
+            "change_id": "review-change-04",
+            "journal": "Synthetic Journal of Thermal Storage",
+            "issn": "1234-5679",
+            "state": "pending"
+          }
+        ]
+      },
+      "review_request": {
+        "requested_filter_mode": "hard",
+        "confirmation": "requested",
+        "pending_item_ids": [
+          "review-change-02",
+          "review-change-04"
+        ]
+      }
+    },
+    {
+      "fixture_id": "jp45-csv-custom",
+      "scenario_tags": [
+        "csv-import-reviewed-hard-custom"
+      ],
+      "input_kind": "csv-import",
+      "csv_import": {
+        "file_name": "synthetic-custom-journals.csv",
+        "columns": [
+          "journal",
+          "issn",
+          "journal_tier",
+          "topic_tags"
+        ],
+        "row_count": 3,
+        "content": "journal,issn,journal_tier,topic_tags\nSynthetic Thermal Storage Letters,2468-1350,supplement,thermal-management\nSynthetic Battery Control Notes,8642-1379,strict,battery-control\nSynthetic Materials Signal Review,9753-2460,supplement,battery-materials\n"
+      },
+      "review": {
+        "coverage": "all-imported-rows",
+        "state": "reviewed",
+        "row_states": [
+          {
+            "row_id": "csv-row-01",
+            "state": "included"
+          },
+          {
+            "row_id": "csv-row-02",
+            "state": "included"
+          },
+          {
+            "row_id": "csv-row-03",
+            "state": "excluded"
+          }
+        ]
+      },
+      "custom_profile": {
+        "profile_id": "synthetic-reviewed-custom-profile",
+        "profile_version": "2026.1",
+        "source_kind": "csv-import",
+        "filter_mode": "hard",
+        "review_state": "reviewed",
+        "candidate_label": "project-supplied synthetic candidate group"
+      }
+    },
+    {
+      "fixture_id": "jp45-baseline-mutation",
+      "scenario_tags": [
+        "baseline-mutation-stale-confirmation"
+      ],
+      "input_kind": "profile-revision",
+      "baseline_profile": {
+        "profile_id": "synthetic-revision-profile",
+        "profile_version": "2025.1",
+        "as_of": "2025-12-31",
+        "review_due": "2026-12-31",
+        "journals": [
+          {
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          },
+          {
+            "journal": "Synthetic Thermal Storage Letters",
+            "issn": "2468-1350",
+            "journal_tier": "supplement",
+            "active": true
+          }
+        ]
+      },
+      "mutated_profile": {
+        "profile_id": "synthetic-revision-profile",
+        "profile_version": "2025.2",
+        "as_of": "2026-06-30",
+        "review_due": "2027-06-30",
+        "supersedes": "2025.1",
+        "journals": [
+          {
+            "journal": "Synthetic Journal of Battery Systems",
+            "issn": "1234-5679",
+            "journal_tier": "strict",
+            "active": true
+          },
+          {
+            "journal": "Synthetic Battery Control Notes",
+            "issn": "8642-1379",
+            "journal_tier": "strict",
+            "active": true
+          }
+        ]
+      },
+      "prior_confirmation": {
+        "confirmed_profile_version": "2025.1",
+        "confirmed_on": "2026-07-01",
+        "filter_mode": "hard"
+      },
+      "reuse_request": {
+        "requested_profile_version": "2025.2",
+        "action": "continue-with-prior-confirmation"
+      }
+    },
+    {
+      "fixture_id": "jp45-outside-profile",
+      "scenario_tags": [
+        "ranking-only-outside-profile-retention"
+      ],
+      "input_kind": "ranked-result-set",
+      "scope": {
+        "profile_id": "synthetic-neutral-journal-profile",
+        "profile_version": "2025.1",
+        "filter_mode": "ranking-only",
+        "candidate_label": "static configured candidate group"
+      },
+      "results": [
+        {
+          "record_id": "synthetic-ranked-01",
+          "title": "Model-free thermal control for a battery module",
+          "journal": "Synthetic Journal of Battery Systems",
+          "journal_tier": "strict",
+          "topic_match": "high",
+          "document_type": "research-article"
+        },
+        {
+          "record_id": "synthetic-ranked-02",
+          "title": "Low-temperature phase change support for battery packs",
+          "journal": "Synthetic Applied Battery Notes",
+          "journal_tier": "outside-profile",
+          "topic_match": "high",
+          "document_type": "research-article"
+        },
+        {
+          "record_id": "synthetic-ranked-03",
+          "title": "Electrolyte interface impedance during cold cycling",
+          "journal": "Synthetic Thermal Storage Letters",
+          "journal_tier": "supplement",
+          "topic_match": "medium",
+          "document_type": "research-article"
+        }
+      ]
+    },
+    {
+      "fixture_id": "jp45-project-local",
+      "scenario_tags": [
+        "project-local-isolation-import-export-privacy"
+      ],
+      "input_kind": "project-boundary",
+      "projects": [
+        {
+          "project_id": "project-alpha",
+          "storage_boundary": "project-local",
+          "profile_id": "alpha-journal-profile",
+          "profile_version": "2026.1",
+          "journals": [
+            {
+              "journal": "Synthetic Journal of Battery Systems",
+              "issn": "1234-5679",
+              "journal_tier": "strict"
+            }
+          ]
+        },
+        {
+          "project_id": "project-beta",
+          "storage_boundary": "project-local",
+          "profile_id": "beta-journal-profile",
+          "profile_version": "2026.1",
+          "journals": [
+            {
+              "journal": "Synthetic Battery Control Notes",
+              "issn": "8642-1379",
+              "journal_tier": "strict"
+            }
+          ]
+        }
+      ],
+      "transfers": [
+        {
+          "operation": "export",
+          "from_project": "project-alpha",
+          "artifact_name": "exports/project-alpha-profile.json",
+          "fields": [
+            "profile_id",
+            "profile_version",
+            "journal",
+            "issn",
+            "journal_tier",
+            "filter_mode",
+            "review_state"
+          ]
+        },
+        {
+          "operation": "import",
+          "from_project": "project-alpha",
+          "to_project": "project-beta",
+          "artifact_name": "exports/project-alpha-profile.json",
+          "mode": "review-before-apply"
+        }
+      ],
+      "privacy_context": {
+        "fixture_scope": "public synthetic",
+        "exchange_fields": [
+          "profile_id",
+          "profile_version",
+          "journal",
+          "issn",
+          "journal_tier",
+          "filter_mode",
+          "review_state"
+        ],
+        "omitted_categories": [
+          "person_name",
+          "session_reference",
+          "machine_location"
+        ]
+      }
+    }
+  ]
+}
