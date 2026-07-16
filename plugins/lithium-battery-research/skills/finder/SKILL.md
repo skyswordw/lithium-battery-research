@@ -13,7 +13,8 @@ Use Finder as the lithium-battery research workflow layer built on general schol
 2. Read every file under `always_load` in the manifest.
 3. Detect one or more workflow values and state them in one short line.
 4. Read only the matching workflow fragments.
-5. Follow the loaded workflow and use on-demand references only when required.
+5. Map supplied scientific facts into Research Brief 1.0 dimensions. Ask only about missing dimensions that can change retrieval or inclusion, never repeat a supplied fact, and never ask more than five questions.
+6. Follow the loaded workflow and use on-demand references only when required.
 
 Workflow values:
 
@@ -40,11 +41,13 @@ python3 scripts/finder.py validate --output-dir <output-dir> [--completion]
 python3 scripts/finder.py handoff --output-dir <output-dir> --stages reader,citation,downloader
 ```
 
-`plan` must stop at a draft and make no network request. Present the inferred research purpose, scientific boundary, exact dates, journal-range preset, source roles and coverage limit, expected effort, and up to five material questions. Do not expose implementation files or internal identities. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires a resolved scope and explicit confirmation.
+`plan` must stop at a draft and make no network request. For a new task, it creates and validates a non-executable Research Brief 1.0, selects only relevant bundled terminology packs, and resolves the brief into deterministic concept groups. The seven possible scientific dimensions are object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Terminology packs supply aliases, hierarchy, and ambiguity notes only; they do not supply questions, defaults, or template fields.
+
+Present only the boundary-changing scientific scope, assumptions and risks, exact dates, journal range, source coverage, and expected cost. Do not expose implementation files, protocol or pack identities, hashes, compiled queries, source-tier shorthand, or internal paths. Use `revise` only with declared question IDs and options. Confirm quick defaults with `--choice defaults`; use `--choice resolved` only after all displayed questions are answered. Systematic mode requires a resolved scope and explicit confirmation.
 
 After Finder completes, report the number of included papers and papers to confirm, leading exclusion reasons, source failures or omissions, coverage level, journal-range preset, and stopping reason. Offer five independent next actions: expand sources or add seeds, narrow the evidence set, acquire full text, begin structured reading, or add citations to an existing manuscript. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a summary.
 
-Internally, these commands persist the confirmed scope in `search-protocol.json` using Search Protocol 1.2; existing 1.0 and 1.1 runs remain resumable. Treat that filename, schema, IDs, and hashes as implementation details. Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4; use the search-plan lifecycle for new work.
+Internally, these commands persist the confirmed scope using Search Protocol 1.2 and bind the selected terminology pack versions and hashes into execution identity. A terminology change invalidates earlier confirmation. Existing 1.0, 1.1, and 1.2 artifacts remain loadable, confirmable where previously allowed, and resumable. Treat internal filenames, schemas, IDs, hashes, and compiled queries as implementation details. The fixed low-temperature question set is available only through the explicit `legacy-low-temperature` compatibility mode. Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4; use the search-plan lifecycle for new work.
 
 ## Keep Journal Review Independent
 

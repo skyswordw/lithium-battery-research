@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "recycling-second-life",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "battery-recycling",
+      "aliases": ["lithium-ion battery recycling", "battery recycling", "锂离子电池回收", "电池回收"],
+      "hierarchy": {"broader": ["end-of-life-management"], "narrower": ["direct-recycling", "hydrometallurgy", "pyrometallurgy"]},
+      "ambiguity_notes": ["Recycling can mean collection, pretreatment, material recovery, or closed-loop reuse."]
+    },
+    {
+      "id": "direct-recycling",
+      "aliases": ["direct recycling", "cathode-to-cathode recycling", "直接回收"],
+      "hierarchy": {"broader": ["battery-recycling"], "narrower": ["cathode-regeneration"]},
+      "ambiguity_notes": ["Direct recycling may include different levels of separation and relithiation."]
+    },
+    {
+      "id": "hydrometallurgy",
+      "aliases": ["hydrometallurgical recycling", "hydrometallurgy", "wet metallurgy", "湿法冶金", "湿法回收"],
+      "hierarchy": {"broader": ["battery-recycling"], "narrower": ["leaching", "solvent-extraction"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "pyrometallurgy",
+      "aliases": ["pyrometallurgical recycling", "pyrometallurgy", "火法冶金", "火法回收"],
+      "hierarchy": {"broader": ["battery-recycling"], "narrower": ["smelting"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "second-life",
+      "aliases": ["second-life battery", "battery second life", "second use", "梯次利用", "二次利用"],
+      "hierarchy": {"broader": ["end-of-life-management"], "narrower": ["stationary-second-life"]},
+      "ambiguity_notes": ["Second life is reuse or repurposing and should not be conflated with material recycling."]
+    },
+    {
+      "id": "remanufacturing",
+      "aliases": ["battery remanufacturing", "battery repurposing", "电池再制造", "电池重组"],
+      "hierarchy": {"broader": ["second-life"], "narrower": ["module-reconfiguration"]},
+      "ambiguity_notes": ["Remanufacturing can occur at cell, module, or pack level."]
+    },
+    {
+      "id": "material-recovery",
+      "aliases": ["material recovery", "metal recovery", "lithium recovery", "材料回收率", "金属回收率", "锂回收率"],
+      "hierarchy": {"broader": ["recycling-outcome"], "narrower": []},
+      "ambiguity_notes": ["Recovery rate, purity, yield, and closed-loop utilization are distinct outcomes."]
+    },
+    {
+      "id": "life-cycle-assessment",
+      "aliases": ["life cycle assessment", "life-cycle assessment", "LCA", "生命周期评价"],
+      "hierarchy": {"broader": ["sustainability-outcome"], "narrower": ["carbon-footprint", "energy-demand"]},
+      "ambiguity_notes": ["LCA results depend on functional unit, allocation, geography, and system boundary."]
+    }
+  ]
+}

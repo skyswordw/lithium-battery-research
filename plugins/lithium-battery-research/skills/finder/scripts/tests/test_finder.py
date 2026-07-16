@@ -122,7 +122,10 @@ class FinderTests(unittest.TestCase):
 
     def test_adjacent_strategy_is_excluded_only_without_active_heating(self):
         protocol = finder.search_protocol.normalize_intake(
-            {"research_question": "low-temperature lithium-ion battery heating"}
+            {
+                "research_question": "low-temperature lithium-ion battery heating",
+                "compatibility_mode": "legacy-low-temperature",
+            }
         )
         charging = finder.default_record()
         charging.update(

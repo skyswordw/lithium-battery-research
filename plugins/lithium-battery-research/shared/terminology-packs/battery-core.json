@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "battery-core",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "lithium-ion-battery",
+      "aliases": ["lithium-ion battery", "li-ion battery", "lithium ion battery", "锂离子电池", "锂电池"],
+      "hierarchy": {"broader": ["rechargeable-battery"], "narrower": ["lfp-battery", "nmc-battery"]},
+      "ambiguity_notes": ["The Chinese alias 锂电池 can also include lithium-metal systems."]
+    },
+    {
+      "id": "lfp-battery",
+      "aliases": ["lithium iron phosphate battery", "LFP battery", "磷酸铁锂电池"],
+      "hierarchy": {"broader": ["lithium-ion-battery"], "narrower": []},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "nmc-battery",
+      "aliases": ["NMC battery", "nickel manganese cobalt battery", "三元锂电池"],
+      "hierarchy": {"broader": ["lithium-ion-battery"], "narrower": ["nickel-rich-cathode"]},
+      "ambiguity_notes": ["NMC without battery context can denote a cathode material rather than a complete cell."]
+    },
+    {
+      "id": "solid-state-battery",
+      "aliases": ["solid-state battery", "solid-state lithium battery", "all-solid-state battery", "固态电池", "全固态电池"],
+      "hierarchy": {"broader": ["lithium-battery"], "narrower": []},
+      "ambiguity_notes": ["Solid-state can describe either the electrolyte or the complete cell architecture."]
+    },
+    {
+      "id": "lithium-metal-battery",
+      "aliases": ["lithium-metal battery", "lithium metal battery", "锂金属电池"],
+      "hierarchy": {"broader": ["lithium-battery"], "narrower": []},
+      "ambiguity_notes": ["Lithium metal identifies the anode and does not uniquely identify the cathode or electrolyte."]
+    },
+    {
+      "id": "electrode",
+      "aliases": ["electrode", "battery electrode", "电极"],
+      "hierarchy": {"broader": ["battery-component"], "narrower": ["anode", "cathode"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "cell",
+      "aliases": ["battery cell", "cell-level", "电芯", "单体电池"],
+      "hierarchy": {"broader": ["battery-system"], "narrower": []},
+      "ambiguity_notes": ["Cell alone can refer to biological or electrochemical cells outside batteries."]
+    },
+    {
+      "id": "module",
+      "aliases": ["battery module", "module-level", "电池模组", "模组"],
+      "hierarchy": {"broader": ["battery-system"], "narrower": ["cell"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "pack",
+      "aliases": ["battery pack", "pack-level", "电池包"],
+      "hierarchy": {"broader": ["battery-system"], "narrower": ["module", "cell"]},
+      "ambiguity_notes": []
+    }
+  ]
+}

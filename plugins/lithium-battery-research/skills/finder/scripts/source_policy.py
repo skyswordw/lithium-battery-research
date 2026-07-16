@@ -277,12 +277,13 @@ def user_facing_summary(policy: Mapping[str, Any]) -> dict[str, Any]:
 
     enabled_discovery = [
         entry["source"] for entry in policy.get("sources", [])
-        if entry.get("role") == "discovery" and entry.get("availability_hint") == "enabled"
+        if entry.get("role") == "discovery"
+        and entry.get("availability_hint", "enabled") == "enabled"
     ]
     verification = [
         entry["source"] for entry in policy.get("sources", [])
         if entry.get("role") == "metadata-verification"
-        and entry.get("availability_hint") == "enabled"
+        and entry.get("availability_hint", "enabled") == "enabled"
     ]
     fallback = [
         entry["source"] for entry in policy.get("sources", [])

@@ -13,7 +13,7 @@ Use one or two primary routes per search:
 7. safety: internal short circuit, thermal runaway, detection, propagation, mitigation;
 8. aging and lifetime: mechanisms, accelerated tests, prediction, uncertainty, second life.
 
-Translate the question into `required`, `optional`, and `exclude` concept groups. Terms within a group use OR; required groups use AND; optional groups produce expansion queries; exclusions are applied during metadata screening. Record every group in the search plan and run manifest.
+For new tasks, first map supplied facts into Research Brief 1.0 dimensions: object/system, chemistry/material, operating condition, intervention/mechanism, outcome, evidence requirement, and exclusions. Load battery core plus only the terminology packs implicated by the request. Resolve the validated brief into `required`, `optional`, and `exclude` concept groups. Terms within a group use OR; required groups use AND; optional groups produce expansion queries; exclusions are applied during metadata screening. Concept groups remain internal and are recorded in execution artifacts, not the researcher-facing plan.
 
 ## Search Modes
 

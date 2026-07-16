@@ -4,6 +4,7 @@
 
 | Tool | Purpose |
 |---|---|
+| `scripts/research_brief.py` | Validate Research Brief 1.0, select terminology packs, revise declared dimensions, and resolve deterministic concept groups |
 | `scripts/protocol.py` | Normalize/revise Search Protocol 1.2, validate gates, compile queries, and calculate hashes |
 | `scripts/finder.py plan` | Create the internal confirmed-scope file and the human-readable search plan |
 | `scripts/finder.py revise` | Apply structured answers to declared scope questions |
@@ -16,9 +17,9 @@
 | `scripts/journal_profile.py` | Validate profile metadata, report review status, or compare two profile revisions |
 | `scripts/journal_review_html.py` | Render a deterministic standalone journal-range review page from the review CSV contract |
 
-Use scripts for contract-sensitive work. Do not reconstruct normalization, query compilation, hash logic, screening, or checkpoint behavior in prose.
+Use scripts for contract-sensitive work. Do not reconstruct brief validation, terminology resolution, normalization, query compilation, hash logic, screening, or checkpoint behavior in prose.
 
-`plan`, `revise`, and `confirm` are offline. Do not preflight or contact search endpoints until `run` verifies a current confirmation. Do not run downstream Skills until `handoff` creates valid consent for each named stage.
+`plan`, `revise`, and `confirm` are offline. Do not preflight or contact search endpoints until `run` verifies a current confirmation and current terminology identities. Do not run downstream Skills until `handoff` creates valid consent for each named stage.
 
 Use `journal_profile.py validate`, `status`, or `diff --old ... --new ...` for deterministic profile maintenance. These commands read local metadata only; they do not fetch or infer CAS/JCR data.
 

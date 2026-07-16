@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "safety-thermal-runaway",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "thermal-runaway",
+      "aliases": ["thermal runaway", "TR", "热失控"],
+      "hierarchy": {"broader": ["battery-safety-event"], "narrower": ["thermal-runaway-propagation"]},
+      "ambiguity_notes": ["TR is highly ambiguous without battery or safety context."]
+    },
+    {
+      "id": "thermal-runaway-propagation",
+      "aliases": ["thermal runaway propagation", "TR propagation", "propagation of thermal runaway", "热失控传播", "热蔓延"],
+      "hierarchy": {"broader": ["thermal-runaway"], "narrower": ["cell-to-cell-propagation"]},
+      "ambiguity_notes": ["Propagation may be defined by temperature, venting, ignition, or adjacent-cell runaway."]
+    },
+    {
+      "id": "internal-short-circuit",
+      "aliases": ["internal short circuit", "ISC", "内短路"],
+      "hierarchy": {"broader": ["abuse-trigger"], "narrower": []},
+      "ambiguity_notes": ["ISC can denote a physical fault, an induced test method, or a model."]
+    },
+    {
+      "id": "propagation-mitigation",
+      "aliases": ["propagation mitigation", "thermal barrier", "fire barrier", "传播抑制", "隔热阻隔"],
+      "hierarchy": {"broader": ["safety-intervention"], "narrower": ["thermal-barrier", "vent-management"]},
+      "ambiguity_notes": ["A barrier can target heat transfer, flame, ejecta, or gas flow."]
+    },
+    {
+      "id": "early-warning",
+      "aliases": ["thermal runaway early warning", "fault detection", "gas detection", "早期预警", "热失控预警"],
+      "hierarchy": {"broader": ["safety-intervention"], "narrower": ["gas-sensing", "temperature-detection"]},
+      "ambiguity_notes": ["Detection and prediction use different temporal and evidence claims."]
+    },
+    {
+      "id": "abuse-test",
+      "aliases": ["abuse test", "nail penetration", "overcharge test", "滥用测试", "针刺", "过充测试"],
+      "hierarchy": {"broader": ["safety-evidence"], "narrower": ["mechanical-abuse", "electrical-abuse", "thermal-abuse"]},
+      "ambiguity_notes": ["Different abuse triggers are not equivalent representations of field failure."]
+    }
+  ]
+}

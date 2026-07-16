@@ -1,22 +1,23 @@
 {
   "answers": {
-    "system-level": [
-      "pack"
+    "object-system": [
+      "battery pack"
     ],
-    "heating-route": [
-      "internal-heating"
+    "intervention-mechanism": [
+      "internal heating"
     ],
-    "exclude-adjacent": [
-      "material-modification",
-      "insulation-only",
-      "charging-only"
+    "outcome": [
+      "heating rate",
+      "energy consumption"
     ],
-    "priority-outcomes": [
-      "heating-rate",
-      "energy-consumption"
+    "evidence-requirement": [
+      "experimental validation required"
     ],
-    "experimental-evidence": [
-      "experimental-required"
+    "exclusions": [
+      "Review",
+      "Perspective",
+      "Conference Paper",
+      "simulation only"
     ]
   }
 }

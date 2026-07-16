@@ -170,11 +170,11 @@ class ProtocolTests(unittest.TestCase):
         revised = protocol.revise_protocol(
             draft,
             {
-                "system-level": ["pack"],
-                "heating-route": ["internal-heating"],
-                "exclude-adjacent": ["material-modification", "insulation-only", "charging-only"],
-                "priority-outcomes": ["heating-rate", "energy-consumption"],
-                "experimental-evidence": ["experimental-required"],
+                "object-system": ["battery pack"],
+                "intervention-mechanism": ["internal heating"],
+                "outcome": ["heating rate", "energy consumption"],
+                "evidence-requirement": ["experimental validation required"],
+                "exclusions": ["Review", "Perspective", "Conference Paper", "simulation only"],
             },
         )
         self.assertNotEqual(draft["protocol_id"], revised["protocol_id"])
@@ -189,31 +189,35 @@ class ProtocolTests(unittest.TestCase):
         draft = protocol.normalize_intake(
             {"research_question": "low-temperature lithium-ion battery heating"}
         )
-        with self.assertRaisesRegex(protocol.ProtocolError, "unknown scope question"):
+        with self.assertRaisesRegex(protocol.ProtocolError, "unknown research brief question"):
             protocol.revise_protocol(draft, {"made-up": ["pack"]})
         with self.assertRaisesRegex(protocol.ProtocolError, "invalid answer"):
-            protocol.revise_protocol(draft, {"system-level": ["vehicle"]})
+            protocol.revise_protocol(draft, {"object-system": ["vehicle"]})
 
     def test_structured_scope_answers_enter_queries_and_topic_groups(self):
         draft = protocol.normalize_intake(
             {"research_question": "我的博士研究想做锂离子电池方向，请帮我找研究论文。"}
         )
+        brief = protocol.research_brief_from_protocol(draft)
+        self.assertIsNotNone(brief)
         self.assertEqual(
             {
-                "system-level",
-                "experimental-evidence",
-                "battery-chemistry",
-                "research-route",
+                "object-system",
+                "intervention-mechanism",
+                "outcome",
+                "evidence-requirement",
+                "exclusions",
             },
-            {item["id"] for item in draft["scope_review"]["questions"]},
+            {item["id"] for item in brief["questions"]},
         )
         revised = protocol.revise_protocol(
             draft,
             {
-                "system-level": ["pack"],
-                "experimental-evidence": ["experimental-preferred"],
-                "battery-chemistry": ["lfp"],
-                "research-route": ["thermal-management", "bms"],
+                "object-system": ["battery pack"],
+                "intervention-mechanism": ["thermal management", "battery state estimation"],
+                "outcome": ["performance", "lifetime"],
+                "evidence-requirement": ["experimental validation preferred"],
+                "exclusions": ["Review", "Perspective", "Conference Paper"],
             },
         )
         groups = {
@@ -221,13 +225,13 @@ class ProtocolTests(unittest.TestCase):
             for kind in ("required", "optional")
             for group in revised["concept_groups"][kind]
         }
-        self.assertIn("lithium iron phosphate", groups["battery-chemistry"])
-        self.assertIn("LFP", groups["battery-chemistry"])
-        self.assertIn("battery pack", groups["scope-priorities"])
-        self.assertIn("thermal management", groups["scope-priorities"])
-        self.assertIn("battery management and estimation", groups["scope-priorities"])
+        self.assertIn("lithium-ion battery", groups["chemistry-material"])
+        self.assertIn("battery pack", groups["object-system"])
+        self.assertIn("thermal management", groups["intervention-mechanism"])
+        self.assertIn("battery state estimation", groups["intervention-mechanism"])
+        self.assertIn("performance", groups["scope-priorities"])
         compiled = " ".join(revised["compiled_queries"])
-        self.assertIn('"lithium iron phosphate"', compiled)
+        self.assertIn('"lithium-ion battery"', compiled)
         self.assertIn('"thermal management"', compiled)
         self.assertNotEqual(draft["compiled_queries"], revised["compiled_queries"])
         self.assertLessEqual(len(revised["compiled_queries"]), 2)

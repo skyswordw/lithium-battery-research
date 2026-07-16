@@ -54,16 +54,18 @@ class FinderV031ProtocolTests(unittest.TestCase):
         self.assertEqual("draft", planned["status"])
         self.assertIsNone(planned["confirmation"])
         scope = planned["scope_review"]
+        brief = protocol.research_brief_from_protocol(planned)
+        self.assertIsNotNone(brief)
         self.assertEqual("needs-review", scope["state"])
         self.assertEqual(
             [
-                "system-level",
-                "heating-route",
-                "exclude-adjacent",
-                "priority-outcomes",
-                "experimental-evidence",
+                "object-system",
+                "intervention-mechanism",
+                "outcome",
+                "evidence-requirement",
+                "exclusions",
             ],
-            [item["id"] for item in scope["questions"]],
+            [item["id"] for item in brief["questions"]],
         )
         self.assertEqual(5, len(scope["questions"]))
         self.assertTrue(all(item["default"] for item in scope["questions"]))
@@ -99,7 +101,7 @@ class FinderV031ProtocolTests(unittest.TestCase):
         self.assertEqual("resolved", revised["scope_review"]["state"])
         self.assertTrue(all(item["status"] == "resolved" for item in revised["scope_review"]["questions"]))
         self.assertEqual([], revised["scope_review"]["risks"])
-        self.assertEqual(["pack"], revised["system_levels"])
+        self.assertEqual(["battery pack"], revised["system_levels"])
         self.assertEqual(["internal heating"], revised["interventions"])
         self.assertEqual(["energy consumption", "heating rate"], revised["outcomes"])
         self.assertEqual(["experimental research"], revised["study_designs"])

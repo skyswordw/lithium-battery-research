@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "state-estimation-diagnostics",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "soc",
+      "aliases": ["state of charge", "SOC estimation", "SOC", "荷电状态", "荷电状态估计"],
+      "hierarchy": {"broader": ["battery-state"], "narrower": []},
+      "ambiguity_notes": ["SOC can denote the latent state, an estimator output, or a reference label."]
+    },
+    {
+      "id": "soh",
+      "aliases": ["state of health", "SOH estimation", "SOH", "健康状态", "健康状态估计"],
+      "hierarchy": {"broader": ["battery-state"], "narrower": ["capacity-health", "resistance-health"]},
+      "ambiguity_notes": ["SOH lacks a universal definition and may use capacity, resistance, power, or composite labels."]
+    },
+    {
+      "id": "state-estimation",
+      "aliases": ["battery state estimation", "state estimation", "状态估计"],
+      "hierarchy": {"broader": ["battery-management"], "narrower": ["soc", "soh", "sop"]},
+      "ambiguity_notes": ["State estimation should identify the target state and validation setting."]
+    },
+    {
+      "id": "equivalent-circuit-model",
+      "aliases": ["equivalent circuit model", "ECM", "等效电路模型"],
+      "hierarchy": {"broader": ["model-based-estimation"], "narrower": []},
+      "ambiguity_notes": ["ECM can also mean extracellular matrix outside battery literature."]
+    },
+    {
+      "id": "kalman-filter",
+      "aliases": ["Kalman filter", "extended Kalman filter", "EKF", "unscented Kalman filter", "UKF", "卡尔曼滤波"],
+      "hierarchy": {"broader": ["model-based-estimation"], "narrower": ["ekf", "ukf"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "data-driven-diagnostics",
+      "aliases": ["data-driven estimation", "machine learning diagnostics", "deep learning estimation", "数据驱动估计", "机器学习诊断"],
+      "hierarchy": {"broader": ["state-estimation"], "narrower": ["neural-network-estimation"]},
+      "ambiguity_notes": ["Data-driven is a method family, not an evidence or validation level."]
+    },
+    {
+      "id": "drive-cycle",
+      "aliases": ["drive cycle", "dynamic load profile", "driving cycle", "工况循环", "动态工况"],
+      "hierarchy": {"broader": ["operating-profile"], "narrower": []},
+      "ambiguity_notes": ["Drive-cycle names and current profiles are not interchangeable."]
+    }
+  ]
+}

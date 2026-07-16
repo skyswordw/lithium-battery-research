@@ -104,6 +104,7 @@ REVIEW_RE = re.compile(r"\b(review|systematic review|meta-analysis|perspective|e
 RESEARCH_TYPES = {"article", "journal article", "journal-article", "research article"}
 EXCLUDED_TYPES = {"review", "review article", "perspective", "editorial", "conference paper", "proceedings-article"}
 PROTOCOL_FILENAME = "search-protocol.json"
+RESEARCH_BRIEF_FILENAME = "research-brief.json"
 REVIEW_DECISIONS_FILENAME = "10-review-decisions.csv"
 REVIEW_DECISION_FIELDS = ["protocol_id", "record_id", "decision", "reason"]
 
@@ -1773,55 +1774,81 @@ def _answers_document(path: Path) -> dict[str, Any]:
 
 def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, Any]) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
-    scope_fields = (
-        "battery_chemistries", "materials", "system_levels", "operating_conditions",
-        "interventions", "outcomes", "evidence_types", "study_designs",
-    )
-    intake = [
-        "# Finder 检索范围", "", f"- 检索模式：{protocol_document['mode']}",
-        f"- 工作流：{protocol_document['workflow']}",
+    field_labels = {
+        "battery_chemistries": "电池化学体系",
+        "materials": "材料与界面",
+        "system_levels": "对象与系统层级",
+        "operating_conditions": "运行条件",
+        "interventions": "干预与机理",
+        "outcomes": "关注结果",
+        "evidence_types": "证据要求",
+        "study_designs": "研究设计",
+        "inclusion_criteria": "纳入边界",
+        "exclusion_criteria": "排除边界",
+    }
+    plan = [
+        "# 检索方案",
+        "",
+        "## 科学边界",
+        "",
         f"- 研究问题：{protocol_document['research_question']}",
-        f"- 研究目的：{protocol_document.get('research_purpose', 'not specified')}",
+        f"- 研究目的：{protocol_document.get('research_purpose', '未指定')}",
     ]
-    for field in scope_fields:
+    for field, label in field_labels.items():
         values = protocol_document.get(field) or []
-        intake.append(f"- {field.replace('_', ' ').title()}: {'; '.join(values) or 'not specified'}")
-    intake.extend(
-        [
-            f"- Assumptions: {'; '.join(protocol_document.get('assumptions') or []) or 'none'}",
-            f"- Unresolved questions: {'; '.join(protocol_document.get('unresolved_questions') or []) or 'none'}",
-        ]
-    )
+        if values:
+            plan.append(f"- {label}：{'; '.join(values)}")
     scope = protocol_document.get("scope_review") or {}
     questions = scope.get("questions") or []
-    intake.extend(["", "## Scope draft", ""])
+    plan.extend(["", "## 待确认的边界", ""])
     if questions:
         for item in questions:
-            choices = "; ".join(
-                f"{option['label']} ({option['value']})" for option in item.get("options", [])
+            labels_by_value = {
+                option["value"]: option["label"]
+                for option in item.get("options", [])
+            }
+            choices = "；".join(labels_by_value.values())
+            selected = item.get("answer") or item.get("default", [])
+            selection = "；".join(
+                labels_by_value.get(value, value) for value in selected
             )
-            default = ", ".join(item.get("default", []))
-            answer = ", ".join(item.get("answer", [])) or "not answered"
-            intake.extend(
+            plan.extend(
                 [
                     f"### {item['prompt']}",
                     "",
-                    f"- Choices: {choices}",
-                    f"- Proposed default: {default}",
-                    f"- Current answer: {answer}",
+                    f"- 可选范围：{choices}",
+                    f"- 当前范围：{selection}",
                     "",
                 ]
             )
-        intake.extend(
+        plan.extend(
             [
-                "Choose one next step:",
+                "下一步可接受当前快速检索边界，或先修改会改变检索与纳入结果的科学范围。",
                 "",
-                "1. Accept the proposed defaults for a quick orientation search.",
-                "2. Revise the research boundary before searching.",
             ]
         )
     else:
-        intake.append("The supplied boundary is ready for confirmation.")
+        plan.append("已提供足够的科学边界，可进入确认。")
+    plan.extend(["", "## 假设与风险", ""])
+    assumptions = protocol_document.get("assumptions") or []
+    risks = scope.get("risks") or []
+    if assumptions:
+        plan.extend(f"- 假设：{item}" for item in assumptions)
+    if risks:
+        plan.extend(f"- 风险：{item.get('message', '')}" for item in risks)
+    if not assumptions and not risks:
+        plan.append("- 无待披露的范围假设或风险。")
+    date_range = protocol_document.get("date_range") or {}
+    plan.extend(
+        [
+            "",
+            "## 日期范围",
+            "",
+            f"- 起始日期：{date_range.get('from') or '未限定'}",
+            f"- 截止日期：{date_range.get('to') or '未限定'}",
+            f"- 解释：{date_range.get('interpretation') or '未声明'}",
+        ]
+    )
     execution = protocol_document.get("execution_plan") or {}
     journal_scope = protocol_document.get("journal_scope") or {}
     profile_summary = _profile_user_summary(journal_scope) if journal_scope else {
@@ -1840,7 +1867,7 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             "sources": protocol_document.get("source_roles", []),
         }
     )
-    intake.extend(
+    plan.extend(
         [
             "",
             "## 期刊范围与来源覆盖",
@@ -1859,13 +1886,12 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
             "## 预计成本",
             "",
             f"- 耗时等级：{execution.get('duration_class', 'unknown')}",
-            f"- 查询数：{execution.get('query_count', 0)}",
             f"- 网络请求：最多 {execution.get('request_limit', 0)} 个请求单元",
             f"- 记录上限：{execution.get('record_limit', 0)}",
         ]
     )
     if profile_summary["review_status"] == "unreviewed" and journal_scope.get("preset") == "broad-ranked":
-        intake.extend(
+        plan.extend(
             [
                 "",
                 "已加载锂电研究默认重点期刊范围，共 51 本。",
@@ -1877,18 +1903,25 @@ def _write_protocol_summary(output_dir: Path, protocol_document: Mapping[str, An
                 "4. 导入已有期刊名单",
             ]
         )
-    plan = ["# 检索方案", "", f"检索方案 ID：`{protocol_document['protocol_id']}`", "", "## 编译后的查询", ""]
-    plan.extend(f"- `{query}`" for query in protocol_document.get("compiled_queries", []))
-    if not protocol_document.get("compiled_queries"):
-        plan.append("- No public query; screen imported records only.")
-    plan.extend(["", "## 来源角色", ""])
-    plan.extend(
-        f"- {source.get('source')} ({source.get('tier')}, {source.get('role')})"
-        for source in protocol_document.get("source_roles", [])
-    )
-    plan.extend(["", "## 执行门", "", "- 执行前核验检索方案身份、期刊 profile 和输入文件哈希。", "- 来源失败必须与零结果分开记录。", "- 元数据筛选执行必需概念组与排除概念组。"])
+    intake = [
+        "# Finder 研究边界",
+        "",
+        f"- 研究问题：{protocol_document['research_question']}",
+        f"- 研究目的：{protocol_document.get('research_purpose', '未指定')}",
+        "",
+        "详细边界、日期、来源覆盖、期刊范围与成本见检索方案。",
+    ]
     (output_dir / "00-intake.md").write_text("\n".join(intake) + "\n", encoding="utf-8")
     (output_dir / "01-search-plan.md").write_text("\n".join(plan) + "\n", encoding="utf-8")
+    brief = search_protocol.research_brief_from_protocol(protocol_document)
+    brief_path = output_dir / RESEARCH_BRIEF_FILENAME
+    if isinstance(brief, Mapping):
+        brief_path.write_text(
+            json.dumps(brief, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    elif brief_path.exists():
+        brief_path.unlink()
 
 
 def create_protocol_plan(args: argparse.Namespace) -> int:
@@ -1917,17 +1950,17 @@ def create_protocol_plan(args: argparse.Namespace) -> int:
     run_state.save_run_state(_run_state_path(args.output_dir), state)
     _write_protocol_summary(args.output_dir, protocol_document)
     print(json.dumps({
-        "protocol_id": protocol_document["protocol_id"],
-        "status": protocol_document["status"],
-        "scope_state": protocol_document["scope_review"]["state"],
-        "question_count": len(protocol_document["scope_review"]["questions"]),
+        "status": "draft",
+        "questions": len(protocol_document["scope_review"]["questions"]),
         "research_purpose": protocol_document.get("research_purpose"),
-        "journal_scope": protocol_document.get("journal_scope"),
-        "source_strategy": protocol_document.get("source_strategy"),
-        "coverage_claim": protocol_document.get("coverage_claim"),
-        "execution_plan": protocol_document["execution_plan"],
-        "output_dir": str(args.output_dir),
-    }))
+        "journal_scope": protocol_document.get("journal_scope", {}).get("candidate_label"),
+        "source_coverage": protocol_document.get("coverage_claim"),
+        "cost": {
+            "duration": protocol_document["execution_plan"].get("duration_class"),
+            "request_limit": protocol_document["execution_plan"].get("request_limit"),
+            "record_limit": protocol_document["execution_plan"].get("record_limit"),
+        },
+    }, ensure_ascii=False))
     return 0
 
 
@@ -1945,13 +1978,11 @@ def revise_protocol_plan(args: argparse.Namespace) -> int:
     run_state.save_run_state(_run_state_path(args.output_dir), state)
     _write_protocol_summary(args.output_dir, protocol_document)
     print(json.dumps({
-        "protocol_id": protocol_document["protocol_id"],
         "status": "draft",
-        "scope_state": protocol_document["scope_review"]["state"],
         "remaining_questions": sum(
             item["status"] == "open" for item in protocol_document["scope_review"]["questions"]
         ),
-    }))
+    }, ensure_ascii=False))
     return 0
 
 
@@ -1974,11 +2005,9 @@ def confirm_protocol_plan(args: argparse.Namespace) -> int:
     run_state.save_run_state(state_path, state)
     _write_protocol_summary(args.output_dir, protocol_document)
     print(json.dumps({
-        "protocol_id": protocol_document["protocol_id"],
         "status": "confirmed",
         "choice": protocol_document["confirmation"].get("choice"),
-        "authorized_stages": protocol_document["execution_plan"]["authorized_stages"],
-    }))
+    }, ensure_ascii=False))
     return 0
 
 
@@ -2011,6 +2040,7 @@ def _legacy_protocol(
         groups = [{"name": f"legacy-query-{index + 1}", "terms": [query]} for index, query in enumerate(queries)]
     intake = {
         "mode": args.mode or "quick",
+        "compatibility_mode": "legacy-low-temperature",
         "research_question": " | ".join(queries) or "Screen imported lithium-battery records",
         "concept_groups": {"required": groups, "optional": [], "exclude": []},
         "input_files": [str(path) for path in input_paths],
@@ -2524,7 +2554,7 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
         expected.update({PROTOCOL_FILENAME, run_state.RUN_STATE_FILENAME})
     optional = {
         "checkpoints", "09-candidate-review.html", REVIEW_DECISIONS_FILENAME,
-        workflow_consent.CONSENT_FILENAME,
+        RESEARCH_BRIEF_FILENAME, workflow_consent.CONSENT_FILENAME,
     }
     missing = sorted(name for name in expected if not (output_dir / name).exists())
     extra = sorted(path.name for path in output_dir.iterdir() if path.name not in expected | optional) if output_dir.exists() else []
@@ -2537,6 +2567,21 @@ def validate_output_dir(output_dir: Path) -> dict[str, Any]:
         try:
             protocol_document = search_protocol.load_protocol(protocol_path, require_runnable=True)
             protocol_report = {"present": True, "valid": True, "protocol_id": protocol_document["protocol_id"]}
+            bound_brief = search_protocol.research_brief_from_protocol(
+                protocol_document, require_current=True
+            )
+            if bound_brief is not None:
+                brief_path = output_dir / RESEARCH_BRIEF_FILENAME
+                if not brief_path.exists():
+                    missing.append(RESEARCH_BRIEF_FILENAME)
+                else:
+                    saved_brief = json.loads(brief_path.read_text(encoding="utf-8"))
+                    if saved_brief != bound_brief:
+                        protocol_report = {
+                            "present": True,
+                            "valid": False,
+                            "error": "research brief does not match the confirmed search scope",
+                        }
         except (OSError, json.JSONDecodeError, search_protocol.ProtocolError) as exc:
             protocol_report = {"present": True, "valid": False, "error": str(exc)}
     if state_path.exists():

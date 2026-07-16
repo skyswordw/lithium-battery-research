@@ -2,7 +2,7 @@
 
 ## Fixed Outputs
 
-Every completed v0.4.5 run contains nine result files, two machine-readable control files, and the paper directory:
+Every completed v0.4.6 run contains nine result files, Search Protocol and run-state control files, a non-executable Research Brief 1.0 for new tasks, and the paper directory:
 
 ```text
 00-intake.md
@@ -15,6 +15,7 @@ Every completed v0.4.5 run contains nine result files, two machine-readable cont
 07-source-status.json
 08-recall-report.md
 search-protocol.json
+research-brief.json
 run-state.json
 papers/
 ```
@@ -50,7 +51,8 @@ Reader and Tracker accept v2. They may read an unversioned v0.1 file at an input
 
 ## Implementation Compatibility
 
-- `search-protocol.json`: canonical research purpose, scientific boundary, scope review, exact date interpretation, cost plan, journal scope, compiled queries, source strategy and roles, seeds, input hashes, policy hashes, and Finder-only confirmation.
+- `research-brief.json`: non-executable scientific dimensions, declared questions, assumptions, risks, and selected terminology pack identities. It contains no sources, queries, journal policy, dates, pagination, cost, or confirmation.
+- `search-protocol.json`: canonical research purpose, scientific boundary, scope review, exact date interpretation, cost plan, journal scope, compiled queries, source strategy and roles, seeds, input hashes, policy hashes, terminology identities, and Finder-only confirmation.
 - `run-state.json`: protocol-bound lifecycle, completion state, limitations, review reasons, errors, and deterministic transition history.
 - `06-search-manifest.json`: protocol hash, queries, concept groups, dates, pagination, limit, ranking, seed list, input hashes, request fingerprints, journal-profile hashes, code version, per-round additions, decision counts, completion, and stopping reason.
 - `07-source-status.json`: source role/status, availability, hits, unique additions, structured failures, and fallback use. A failed source is not a zero-result source.

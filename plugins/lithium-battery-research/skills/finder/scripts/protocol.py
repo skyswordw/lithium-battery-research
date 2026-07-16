@@ -24,6 +24,7 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 import journal_profile
+import research_brief
 import source_policy
 
 
@@ -59,6 +60,19 @@ AUTO_SCOPE_GROUP_NAMES = frozenset(
         "scope-priorities",
     }
 )
+BRIEF_SCOPE_GROUP_NAMES = frozenset(
+    {
+        "object-system",
+        "chemistry-material",
+        "operating-condition",
+        "intervention-mechanism",
+        "scope-priorities",
+        "exclusions",
+    }
+)
+RESEARCH_BRIEF_POLICY_KEY = "finder.research_brief.1.0"
+TERMINOLOGY_VERSION_PREFIX = "finder.terminology.version."
+TERMINOLOGY_HASH_PREFIX = "finder.terminology.sha256."
 
 IDENTITY_EXCLUDED_FIELDS = frozenset({"protocol_id", "status", "confirmation"})
 SCIENTIFIC_LIST_FIELDS = (
@@ -82,7 +96,7 @@ LOW_TEMPERATURE_MARKERS = (
 HEATING_MARKERS = ("heating", "preheating", "heat", "加热", "预热")
 FIVE_YEAR_MARKERS = ("近五年", "最近五年", "过去五年", "last five years", "past five years")
 
-SCOPE_QUESTION_DEFINITIONS: tuple[dict[str, Any], ...] = (
+LEGACY_SCOPE_QUESTION_DEFINITIONS: tuple[dict[str, Any], ...] = (
     {
         "id": "system-level",
         "field": "system_levels",
@@ -637,7 +651,7 @@ def _is_low_temperature_heating(question: str) -> bool:
 
 
 def _question_defaults(question_id: str) -> list[str]:
-    definition = next(item for item in SCOPE_QUESTION_DEFINITIONS if item["id"] == question_id)
+    definition = next(item for item in LEGACY_SCOPE_QUESTION_DEFINITIONS if item["id"] == question_id)
     return list(definition["default"])
 
 
@@ -754,7 +768,7 @@ def _scope_review(
     if mode == "import":
         eligible_ids = set()
     elif low_temperature_heating:
-        eligible_ids = {item["id"] for item in SCOPE_QUESTION_DEFINITIONS}
+        eligible_ids = {item["id"] for item in LEGACY_SCOPE_QUESTION_DEFINITIONS}
     else:
         if any(marker in text for marker in ("battery", "cell", "pack", "电池", "电芯", "模组")):
             eligible_ids.add("system-level")
@@ -764,7 +778,7 @@ def _scope_review(
             eligible_ids.add("experimental-evidence")
             eligible_ids.add("battery-chemistry")
             eligible_ids.add("research-route")
-    for definition in SCOPE_QUESTION_DEFINITIONS:
+    for definition in LEGACY_SCOPE_QUESTION_DEFINITIONS:
         if definition["id"] in eligible_ids:
             if definition["field"] in supplied_fields:
                 continue
@@ -790,7 +804,7 @@ def _scope_review(
     }
     risks = []
     for item in questions:
-        definition = next(entry for entry in SCOPE_QUESTION_DEFINITIONS if entry["id"] == item["id"])
+        definition = next(entry for entry in LEGACY_SCOPE_QUESTION_DEFINITIONS if entry["id"] == item["id"])
         field_sources[item["field"]] = "inferred-default"
         risks.append({"code": definition["risk_code"], "message": definition["risk"]})
     return (
@@ -1007,6 +1021,56 @@ def canonical_protocol_hash(protocol: Mapping[str, Any]) -> str:
     return _sha256_bytes(_canonical_json(substantive_protocol(protocol)).encode("utf-8"))
 
 
+def _bind_research_brief(
+    policy_versions: Mapping[str, str], brief: Mapping[str, Any]
+) -> dict[str, str]:
+    """Bind a validated brief and terminology identities into existing 1.2 policy state."""
+
+    research_brief.validate_research_brief(brief)
+    bound = dict(policy_versions)
+    bound[RESEARCH_BRIEF_POLICY_KEY] = _canonical_json(brief)
+    for identity in brief["terminology_packs"]:
+        pack_id = identity["pack_id"]
+        bound[TERMINOLOGY_VERSION_PREFIX + pack_id] = identity["version"]
+        bound[TERMINOLOGY_HASH_PREFIX + pack_id] = identity["sha256"]
+    return {key: bound[key] for key in sorted(bound)}
+
+
+def research_brief_from_protocol(
+    protocol: Mapping[str, Any], *, require_current: bool = False
+) -> dict[str, Any] | None:
+    """Return the bound Research Brief 1.0 without changing Search Protocol 1.2."""
+
+    policies = protocol.get("policy_versions")
+    if not isinstance(policies, Mapping):
+        return None
+    serialized = policies.get(RESEARCH_BRIEF_POLICY_KEY)
+    if serialized is None:
+        return None
+    try:
+        brief = json.loads(str(serialized))
+    except json.JSONDecodeError as exc:
+        raise ProtocolError("bound Research Brief 1.0 is not valid JSON") from exc
+    try:
+        research_brief.validate_research_brief(brief)
+        research_brief.validate_pack_identities(
+            brief["terminology_packs"], require_current=require_current
+        )
+    except research_brief.ResearchBriefError as exc:
+        raise ProtocolError(str(exc)) from exc
+    for identity in brief["terminology_packs"]:
+        pack_id = identity["pack_id"]
+        if policies.get(TERMINOLOGY_VERSION_PREFIX + pack_id) != identity["version"]:
+            raise ProtocolError(
+                f"terminology pack version binding mismatch: {pack_id}"
+            )
+        if policies.get(TERMINOLOGY_HASH_PREFIX + pack_id) != identity["sha256"]:
+            raise ProtocolError(
+                f"terminology pack hash binding mismatch: {pack_id}"
+            )
+    return brief
+
+
 def protocol_id_for(protocol: Mapping[str, Any]) -> str:
     return PROTOCOL_ID_PREFIX + canonical_protocol_hash(protocol)[:20]
 
@@ -1031,33 +1095,87 @@ def normalize_intake(
         "systematic": "systematic-search",
         "import": "import-and-screen",
     }.get(mode, "quick-search")
-    question = _clean_text(intake.get("research_question", intake.get("question")))
-    research_purpose = _research_purpose(intake, question, mode)
-    low_temperature_heating = _is_low_temperature_heating(question)
-    scope_review, inferred_fields = _scope_review(
-        intake, question, low_temperature_heating=low_temperature_heating, mode=mode
+    supplied_brief = (
+        intake
+        if intake.get("brief_version") == research_brief.BRIEF_VERSION
+        else intake.get("research_brief")
     )
-    field_values = {}
-    for field in SCIENTIFIC_LIST_FIELDS:
-        supplied = _unique_strings(intake.get(field, []))
-        field_values[field] = supplied or _unique_strings(inferred_fields.get(field, []))
-    if low_temperature_heating:
-        if not field_values["battery_chemistries"]:
-            field_values["battery_chemistries"] = ["lithium-ion"]
-            scope_review["field_sources"]["battery_chemistries"] = "inferred-default"
-        if not field_values["operating_conditions"]:
-            field_values["operating_conditions"] = ["low temperature"]
-            scope_review["field_sources"]["operating_conditions"] = "inferred-default"
+    if supplied_brief is not None and not isinstance(supplied_brief, Mapping):
+        raise ProtocolError("research_brief must be a Research Brief 1.0 object")
+    question = _clean_text(
+        intake.get("research_question", intake.get("question"))
+        or (supplied_brief or {}).get("research_question")
+    )
+    research_purpose = _research_purpose(intake, question, mode)
+    compatibility_mode = _clean_text(intake.get("compatibility_mode")).casefold()
+    use_legacy_scope = compatibility_mode == "legacy-low-temperature"
+    brief_document: dict[str, Any] | None = None
+    if question and not use_legacy_scope:
+        try:
+            if supplied_brief is not None:
+                brief_document = deepcopy(dict(supplied_brief))
+                research_brief.validate_research_brief(brief_document)
+                if brief_document["research_question"] != question:
+                    raise research_brief.ResearchBriefError(
+                        "research brief question does not match intake question"
+                    )
+            else:
+                brief_document = research_brief.create_research_brief(
+                    intake, question=question, mode=mode
+                )
+        except research_brief.ResearchBriefError as exc:
+            raise ProtocolError(str(exc)) from exc
+    if brief_document is not None:
+        scope_review = research_brief.scope_review_from_brief(brief_document)
+        brief_fields = research_brief.protocol_fields_from_brief(
+            brief_document, intake
+        )
+        field_values = {
+            field: _unique_strings(
+                brief_fields.get(field, intake.get(field, []))
+            )
+            for field in SCIENTIFIC_LIST_FIELDS
+        }
+    else:
+        low_temperature_heating = _is_low_temperature_heating(question)
+        scope_review, inferred_fields = _scope_review(
+            intake,
+            question,
+            low_temperature_heating=low_temperature_heating,
+            mode=mode,
+        )
+        field_values = {}
+        for field in SCIENTIFIC_LIST_FIELDS:
+            supplied = _unique_strings(intake.get(field, []))
+            field_values[field] = supplied or _unique_strings(
+                inferred_fields.get(field, [])
+            )
+        if low_temperature_heating:
+            if not field_values["battery_chemistries"]:
+                field_values["battery_chemistries"] = ["lithium-ion"]
+                scope_review["field_sources"]["battery_chemistries"] = "inferred-default"
+            if not field_values["operating_conditions"]:
+                field_values["operating_conditions"] = ["low temperature"]
+                scope_review["field_sources"]["operating_conditions"] = "inferred-default"
     year_range = _normalize_year_range(intake.get("year_range", {}))
     date_range, year_range, date_assumptions = _relative_date_range(intake, question, year_range)
-    concept_groups = _synthesized_concept_groups(
-        question,
-        _normalize_concept_groups(intake.get("concept_groups", {})),
-        field_values,
-    )
-    concept_groups = _apply_scope_concepts(
-        concept_groups, scope_review, mode=mode
-    )
+    explicit_concepts = _normalize_concept_groups(intake.get("concept_groups", {}))
+    if brief_document is not None:
+        if explicit_concepts["required"] or explicit_concepts["optional"]:
+            concept_groups = explicit_concepts
+        else:
+            concept_groups = _normalize_concept_groups(
+                research_brief.resolve_concept_groups(brief_document)
+            )
+    else:
+        concept_groups = _synthesized_concept_groups(
+            question,
+            explicit_concepts,
+            field_values,
+        )
+        concept_groups = _apply_scope_concepts(
+            concept_groups, scope_review, mode=mode
+        )
     if not concept_groups["required"] and question and mode == "quick":
         concept_groups["required"] = [{"name": "research-question", "terms": [question]}]
 
@@ -1085,9 +1203,14 @@ def normalize_intake(
     unresolved.extend(
         item["prompt"] for item in scope_review["questions"] if item["prompt"] not in unresolved
     )
-    assumptions = _unique_strings(list(intake.get("assumptions", [])) + date_assumptions)
-    if scope_review["questions"]:
-        assumptions.append("Scope defaults are provisional until the researcher confirms or revises them.")
+    if brief_document is not None:
+        assumptions = _unique_strings(
+            [*brief_document["assumptions"], *date_assumptions]
+        )
+    else:
+        assumptions = _unique_strings(list(intake.get("assumptions", [])) + date_assumptions)
+        if scope_review["questions"]:
+            assumptions.append("Scope defaults are provisional until the researcher confirms or revises them.")
     raw_downstream = _unique_strings(intake.get("requested_downstream_stages", []))
     invalid_downstream = [stage for stage in raw_downstream if stage not in DOWNSTREAM_STAGES]
     if invalid_downstream:
@@ -1109,6 +1232,11 @@ def normalize_intake(
         "pagination": pagination,
         "source_roles": source_roles,
     }
+    policy_versions = _normalize_policy_versions(intake, base)
+    if brief_document is not None:
+        policy_versions = _bind_research_brief(
+            policy_versions, brief_document
+        )
 
     protocol: dict[str, Any] = {
         "protocol_version": PROTOCOL_VERSION,
@@ -1133,7 +1261,7 @@ def normalize_intake(
         "pagination": pagination,
         "stopping": _normalize_stopping(intake.get("stopping", {}), mode),
         "input_files": input_files,
-        "policy_versions": _normalize_policy_versions(intake, base),
+        "policy_versions": policy_versions,
         "assumptions": _unique_strings(assumptions),
         "unresolved_questions": _unique_strings(unresolved),
         "scope_review": scope_review,
@@ -1173,6 +1301,7 @@ def validate_protocol(
         )
     is_current = version == PROTOCOL_VERSION
     has_interaction_contract = version in {PROTOCOL_VERSION, "1.1"}
+    bound_brief: dict[str, Any] | None = None
     enum("status", PROTOCOL_STATUSES)
     enum("mode", MODES)
     enum("workflow", WORKFLOWS)
@@ -1239,6 +1368,23 @@ def validate_protocol(
                     issues.append(ProtocolIssue("journal_scope.custom_profile_path", "not-absolute", "custom profile path must be absolute"))
                 if scope.get("custom_profile_hash") != scope.get("profile_hash"):
                     issues.append(ProtocolIssue("journal_scope.custom_profile_hash", "hash-mismatch", "custom profile hash must match profile_hash"))
+        try:
+            bound_brief = research_brief_from_protocol(
+                protocol, require_current=True
+            )
+        except ProtocolError as exc:
+            message = str(exc)
+            issues.append(
+                ProtocolIssue(
+                    "policy_versions",
+                    (
+                        "terminology-pack-changed"
+                        if "terminology pack changed" in message
+                        else "invalid-research-brief"
+                    ),
+                    message,
+                )
+            )
 
     for field in ("research_question", "protocol_id"):
         if not isinstance(protocol.get(field), str):
@@ -1369,18 +1515,27 @@ def validate_protocol(
             if not isinstance(questions, list) or len(questions) > 5:
                 issues.append(ProtocolIssue("scope_review.questions", "invalid-count", "scope_review must contain at most five questions"))
             else:
-                known_ids = {item["id"] for item in SCOPE_QUESTION_DEFINITIONS}
+                legacy_definitions = {
+                    item["id"]: item
+                    for item in LEGACY_SCOPE_QUESTION_DEFINITIONS
+                }
+                brief_questions = {
+                    research_brief.SCOPE_ID_BY_DIMENSION[item["dimension"]]: item
+                    for item in (bound_brief or {}).get("questions", [])
+                    if isinstance(item, Mapping)
+                }
+                known_ids = set(legacy_definitions) | set(brief_questions)
                 for index, item in enumerate(questions):
                     path = f"scope_review.questions[{index}]"
                     if not isinstance(item, Mapping) or item.get("id") not in known_ids:
                         issues.append(ProtocolIssue(path, "invalid-question", "unknown scope question"))
                         continue
+                    definition = (
+                        brief_questions.get(item["id"])
+                        or legacy_definitions[item["id"]]
+                    )
                     allowed = {
-                        option["value"]
-                        for option in next(
-                            definition for definition in SCOPE_QUESTION_DEFINITIONS
-                            if definition["id"] == item["id"]
-                        )["options"]
+                        option["value"] for option in definition["options"]
                     }
                     answer = item.get("answer")
                     if not isinstance(answer, list) or any(value not in allowed for value in answer):
@@ -1481,6 +1636,78 @@ def revise_protocol(protocol: Mapping[str, Any], answers: Mapping[str, Any]) -> 
         raise ProtocolError("only a draft protocol can be revised")
     if not isinstance(answers, Mapping):
         raise ProtocolError("answers must be a JSON object keyed by scope question id")
+    original_brief = research_brief_from_protocol(protocol)
+    if original_brief is not None:
+        revised = deepcopy(dict(protocol))
+        try:
+            revised_brief = research_brief.revise_research_brief(
+                original_brief, answers
+            )
+        except research_brief.ResearchBriefError as exc:
+            raise ProtocolError(str(exc)) from exc
+        revised["policy_versions"] = _bind_research_brief(
+            {
+                key: value
+                for key, value in revised["policy_versions"].items()
+                if key != RESEARCH_BRIEF_POLICY_KEY
+                and not key.startswith(TERMINOLOGY_VERSION_PREFIX)
+                and not key.startswith(TERMINOLOGY_HASH_PREFIX)
+            },
+            revised_brief,
+        )
+        revised["scope_review"] = research_brief.scope_review_from_brief(
+            revised_brief
+        )
+        updated_fields = research_brief.protocol_fields_from_brief(
+            revised_brief, {}
+        )
+        for field, values in updated_fields.items():
+            revised[field] = _unique_strings(values)
+        resolved_prompts = {
+            item["prompt"]
+            for item in revised_brief["questions"]
+            if item["status"] == "resolved"
+        }
+        revised["unresolved_questions"] = [
+            item
+            for item in revised["unresolved_questions"]
+            if item not in resolved_prompts
+        ]
+        old_brief_assumptions = set(original_brief["assumptions"])
+        retained_assumptions = [
+            item
+            for item in revised["assumptions"]
+            if item not in old_brief_assumptions
+        ]
+        revised["assumptions"] = _unique_strings(
+            [*retained_assumptions, *revised_brief["assumptions"]]
+        )
+        preserved_groups = {
+            kind: [
+                group
+                for group in revised["concept_groups"][kind]
+                if _clean_text(group.get("name")).casefold()
+                not in BRIEF_SCOPE_GROUP_NAMES
+            ]
+            for kind in ("required", "optional", "exclude")
+        }
+        revised["concept_groups"] = _normalize_concept_groups(
+            research_brief.resolve_concept_groups(
+                revised_brief, explicit=preserved_groups
+            )
+        )
+        revised["compiled_queries"] = compile_queries(
+            revised["concept_groups"]
+        )
+        revised["execution_plan"] = _execution_plan(
+            revised, revised["requested_downstream_stages"]
+        )
+        revised["confirmation"] = None
+        revised["protocol_id"] = protocol_id_for(revised)
+        issues = validate_protocol(revised)
+        if issues:
+            raise ProtocolError(_format_issues(issues))
+        return revised
     revised = deepcopy(dict(protocol))
     questions = revised["scope_review"]["questions"]
     by_id = {item["id"]: item for item in questions}
@@ -1490,7 +1717,11 @@ def revise_protocol(protocol: Mapping[str, Any], answers: Mapping[str, Any]) -> 
     for question_id, raw in answers.items():
         question = by_id[question_id]
         values = _unique_strings(raw)
-        definition = next(item for item in SCOPE_QUESTION_DEFINITIONS if item["id"] == question_id)
+        definition = next(
+            item
+            for item in LEGACY_SCOPE_QUESTION_DEFINITIONS
+            if item["id"] == question_id
+        )
         allowed = {item["value"] for item in definition["options"]}
         invalid = [value for value in values if value not in allowed]
         if not values or invalid:
@@ -1645,6 +1876,7 @@ __all__ = [
     "load_protocol",
     "normalize_intake",
     "protocol_id_for",
+    "research_brief_from_protocol",
     "resolve_input_files",
     "revise_protocol",
     "save_protocol",
