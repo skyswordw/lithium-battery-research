@@ -21,6 +21,7 @@ Workflow values:
 - `systematic-search`: run a reproducible search only after the researcher confirms the complete search scope.
 - `import-and-screen`: screen CSV, TSV, RIS, BibTeX, WoS, or Scopus exports.
 - `recall-and-gap-check`: test seed recall and expand queries or citations to explain gaps.
+- `journal-range-review`: independently inspect or revise the journal priority range; this optional workflow never blocks an ordinary quick search.
 
 Combined requests may declare more than one Finder workflow, but Finder authorizes only Finder. Resume an interrupted run from its existing output directory and confirmed search scope; never silently replace that scope for the same run.
 
@@ -44,6 +45,14 @@ python3 scripts/finder.py handoff --output-dir <output-dir> --stages reader,cita
 After Finder completes, report the number of included papers and papers to confirm, leading exclusion reasons, source failures or omissions, coverage level, journal-range preset, and stopping reason. Offer five independent next actions: expand sources or add seeds, narrow the evidence set, acquire full text, begin structured reading, or add citations to an existing manuscript. Run `handoff` only after the researcher separately approves named downstream stages. Do not call Reader, Citation, or Downloader merely because the original request mentions a summary.
 
 Internally, these commands persist the confirmed scope in `search-protocol.json` using Search Protocol 1.2; existing 1.0 and 1.1 runs remain resumable. Treat that filename, schema, IDs, and hashes as implementation details. Legacy v0.2 quick `run --mode ... --query ...` remains a deprecated compatibility boundary through v0.4; use the search-plan lifecycle for new work.
+
+## Keep Journal Review Independent
+
+On first use, explain that the bundled 51-journal lithium-battery priority range is a generic, static starting point and recommend review. Offer four direct choices: quick topic review, full list, temporarily use the range for ranking, or import an existing list.
+
+Load [references/workflows/journal-range-review.md](references/workflows/journal-range-review.md) for journal management. The planned Finder integration uses the separate `finder.py journals init / status / add / set / import / review / preview / apply / export` lifecycle. Until those commands are integrated, use `scripts/journal_review_html.py` only to render a prepared journal-review CSV; do not imply that the planned commands already exist.
+
+The review page is a standalone offline file. It must not use a server, network assets, local storage, cookies, credentials, or researcher identity. `prefer` affects ordering only. Journal range is not evidence strength, and `remove` under `ranking-only` does not guarantee that a journal's papers will be absent.
 
 ## Keep The Boundary
 

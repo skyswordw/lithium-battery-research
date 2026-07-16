@@ -1,5 +1,5 @@
 name: finder
-version: 0.4.4
+version: 0.4.5
 description: >
   Thin router for confirmed lithium-battery research scope, journal-range and
   source-coverage search plans, literature screening, and recall checks.
@@ -13,13 +13,15 @@ axes:
     detect: |
       Map the request to one or more workflows. Use quick-search for an initial
       map, systematic-search for reproducible retrieval, import-and-screen for
-      supplied bibliographic exports, and recall-and-gap-check for seed recall
-      or citation expansion. Load every applicable fragment for combined work.
+      supplied bibliographic exports, recall-and-gap-check for seed recall or
+      citation expansion, and journal-range-review for independent journal
+      priority-range management. Journal review never blocks quick-search.
     values:
       quick-search: references/workflows/quick-search.md
       systematic-search: references/workflows/systematic-search.md
       import-and-screen: references/workflows/import-and-screen.md
       recall-and-gap-check: references/workflows/recall-and-gap-check.md
+      journal-range-review: references/workflows/journal-range-review.md
     multi: true
 
 references:
@@ -30,6 +32,8 @@ references:
       path: references/output-contract.md
     - condition: validate, inspect, compare, or maintain a journal profile
       path: scripts/journal_profile.py
+    - condition: render a standalone offline journal-range review page
+      path: scripts/journal_review_html.py
     - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.2
       path: scripts/protocol.py
     - condition: machine-readable Search Protocol 1.2 field contract or 1.0/1.1 compatibility

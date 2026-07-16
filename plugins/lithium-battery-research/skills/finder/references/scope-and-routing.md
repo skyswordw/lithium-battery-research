@@ -35,6 +35,8 @@ Infer one purpose for the draft, display it, and let the researcher change it wi
 
 ## Journal Scope
 
+Journal management is an independent workflow, not a prerequisite for quick search. On first use, describe the 51-journal lithium-battery default priority range as a generic, static starting point, recommend review, and offer: quick topic review, full list, temporarily use for ranking, or import an existing list. A researcher who chooses to continue with the default can still run an ordinary quick search immediately.
+
 Match journal title and ISSN/EISSN against a versioned profile. Persist `preset`, `profile_id`, `profile_version`, `as_of`, `review_due`, `profile_hash`, `filter_mode`, and `candidate_label` under `journal_scope`. A custom profile also records `custom_profile_path` and `custom_profile_hash`.
 
 | Preset | Scope | Filter | Researcher-facing meaning |
@@ -45,6 +47,8 @@ Match journal title and ISSN/EISSN against a versioned profile. Persist `preset`
 | `custom` | Researcher-provided project or institution list | Chosen `hard` or `ranking-only` | A generated project profile with input path and hash |
 
 Recommend `broad-ranked` for orientation so new engineering work outside the 51-journal profile is not silently lost. Never describe journal tier as paper quality, evidence strength, or current official ranking. Historical warning-list matches and retracted papers remain hard exclusions in every preset.
+
+Within journal review, `prefer` changes ordering only. Journal membership and priority are not evidence-strength judgments. Under `ranking-only`, `remove` lowers or removes priority-range membership but does not guarantee that matching papers will be absent from discovery results.
 
 Map legacy `strict-only` to `core-top` and `strict-and-supplement` to `core-engineering`. Preserve the journal-profile binding of an existing search plan; a new annual profile never silently changes an existing run. For `custom`, guide the researcher in natural language and generate the profile rather than asking them to edit the bundled CSV.
 

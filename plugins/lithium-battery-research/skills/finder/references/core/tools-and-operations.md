@@ -14,12 +14,15 @@
 | `scripts/finder.py validate` | Check artifacts and optional completion status |
 | `scripts/finder.py handoff` | Write hash-bound consent for separately approved downstream Skills |
 | `scripts/journal_profile.py` | Validate profile metadata, report review status, or compare two profile revisions |
+| `scripts/journal_review_html.py` | Render a deterministic standalone journal-range review page from the review CSV contract |
 
 Use scripts for contract-sensitive work. Do not reconstruct normalization, query compilation, hash logic, screening, or checkpoint behavior in prose.
 
 `plan`, `revise`, and `confirm` are offline. Do not preflight or contact search endpoints until `run` verifies a current confirmation. Do not run downstream Skills until `handoff` creates valid consent for each named stage.
 
 Use `journal_profile.py validate`, `status`, or `diff --old ... --new ...` for deterministic profile maintenance. These commands read local metadata only; they do not fetch or infer CAS/JCR data.
+
+Journal-range management is planned as a separate `finder.py journals` lifecycle: `init`, `status`, `add`, `set`, `import`, `review`, `preview`, `apply`, and `export`. The current renderer does not mutate profiles or implement that command surface. It produces an offline review page for prepared rows and keeps ordinary quick search independent.
 
 ## Source Roles
 
