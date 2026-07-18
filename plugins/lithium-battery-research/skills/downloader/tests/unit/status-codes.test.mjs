@@ -13,19 +13,19 @@ import {
 import { isHtmlResponse, isPdfHead, shouldRejectHtmlResponse } from "../../scripts/lib/pdf-utils.mjs";
 
 describe("classifyWall", () => {
-  test("jAccount URL -> carsi_waiting_user", () => {
-    const r = classifyWall("https://jaccount.sjtu.edu.cn/login?returl=x", "Login", "");
+  test("generic login URL -> carsi_waiting_user", () => {
+    const r = classifyWall("https://login.example/authentication", "Login", "");
     assert.equal(r.status, STATUS.CARSI_WAITING_USER);
-    assert.match(r.reason, /institutional/);
+    assert.match(r.reason, /login|federation/);
   });
 
-  test("idp.sjtu URL -> carsi_waiting_user", () => {
-    const r = classifyWall("https://idp.sjtu.edu.cn/idp/profile/SAML2/Redirect/SSO", "", "");
+  test("generic federation URL -> carsi_waiting_user", () => {
+    const r = classifyWall("https://identity.example/idp/profile/SAML2/Redirect/SSO", "", "");
     assert.equal(r.status, STATUS.CARSI_WAITING_USER);
   });
 
-  test("carsi.edu.cn URL -> carsi_waiting_user", () => {
-    const r = classifyWall("https://ds.carsi.edu.cn/wayf", "", "");
+  test("generic WAYF URL -> carsi_waiting_user", () => {
+    const r = classifyWall("https://identity.example/wayf", "", "");
     assert.equal(r.status, STATUS.CARSI_WAITING_USER);
   });
 
@@ -167,12 +167,9 @@ describe("isUserHandoff", () => {
     assert.equal(isUserHandoff(STATUS.FAILED_AFTER_RETRY), false);
   });
 
-  test("verification_auto_failed is handoff", () => {
-    assert.equal(isUserHandoff(STATUS.VERIFICATION_AUTO_FAILED), true);
-  });
-
-  test("verification_auto_passed is NOT handoff", () => {
-    assert.equal(isUserHandoff(STATUS.VERIFICATION_AUTO_PASSED), false);
+  test("automatic verification statuses are not part of the public vocabulary", () => {
+    assert.equal(STATUS.VERIFICATION_AUTO_FAILED, undefined);
+    assert.equal(STATUS.VERIFICATION_AUTO_PASSED, undefined);
   });
 });
 

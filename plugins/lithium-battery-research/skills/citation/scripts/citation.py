@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Segment claims, search Crossref, filter a journal profile, and export citations."""
 
+# Modified from the pinned nature-citation source by Lithium Battery Research
+# Maintainers. Changes add lithium-battery scope and Finder integration.
+
 from __future__ import annotations
 
 import argparse

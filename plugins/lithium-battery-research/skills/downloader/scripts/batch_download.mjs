@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Batch literature downloader for the SJTU CARSI / Web of Science route.
+// Batch literature downloader for user-authorized browser and open-access routes.
 //
 // Runs the whole chain inside Node + the web-access CDP proxy, so large data
 // (search DOMs, PDF bytes) never enters the agent's context. Only compact
@@ -11,11 +11,12 @@
 //   node batch_download.mjs --title "<exact title>" --out <dir> [--open-access]
 //   node batch_download.mjs --pdf-url "https://..." --title "<title>" --out <dir>
 //   node batch_download.mjs --title "<中文题名>" --out <dir> [--cnki-url <entry>] [--cnki-format pdf|any]
+//   required manual gate: --experimental-cdp
 //   options: [--proxy http://127.0.0.1:3456] [--debug] [--legacy-status]
 //
 // Boundaries: uses only the user's already-authenticated browser session.
-// Stops at jAccount / CARSI pages and never handles credentials. For visible
-// verification widgets it makes a bounded attempt before reporting a handoff.
+// Stops at login, CAPTCHA, robot, WAF, Turnstile, and slider challenges and
+// leaves the browser tab open for the user. It never handles credentials.
 // Main PDF only by default; --si also fetches supplements.
 
 import fs from "node:fs";
@@ -35,12 +36,11 @@ import {
 } from "./lib/cdp-utils.mjs";
 import { classifyWall, STATUS, isSuccess, mapLegacyStatus } from "./lib/status-codes.mjs";
 import { fetchToFile, fetchAnyToFile } from "./lib/pdf-utils.mjs";
-import { handleVerification } from "./lib/anti-bot.mjs";
 import {
   DEFAULT_DISCOVERY_URL,
   discoveryUrlFromConfig,
-  loadSchoolConfig,
-  schoolSummary,
+  loadAccessConfig,
+  accessSummary,
 } from "./lib/school-config.mjs";
 import { filenameForPdfUrl, findArxivByTitle } from "./lib/open-access.mjs";
 import { discoverIeeePdfCandidates, ieeeRouteForDoi } from "./lib/ieee.mjs";
@@ -86,6 +86,7 @@ function parseArgs(argv) {
     else if (k === "--si") a.si = true;
     else if (k === "--proxy") a.proxy = argv[++i].replace(/\/$/, "");
     else if (k === "--debug") a.debug = true;
+    else if (k === "--experimental-cdp") a.experimentalCdp = true;
     else if (k === "--legacy-status") a.legacyStatus = true;
     else throw new Error("unknown arg " + k);
   }
@@ -111,24 +112,6 @@ function cnkiUrlFromConfig(config, argUrl) {
   );
 }
 
-async function handleWosAuthPreference(proxy, target) {
-  const info = await proxyGet(proxy, "/info", { target }, 8000).catch(() => ({}));
-  const marker = `${info.url || ""} ${info.title || ""}`;
-  if (!/AUTH_PREFERENCE_ERROR|身份验证首选项|Authentication Preference/i.test(marker)) {
-    return false;
-  }
-  const clicked = await evalJs(
-    proxy,
-    target,
-    `(()=>{const r=document.querySelector('#radio-shibboleth,input[value="shibboleth"]');if(r)r.click();const b=[...document.querySelectorAll('button,a,input[type=button],input[type=submit]')].find(e=>/(继续|Continue)/i.test(e.innerText||e.value||''));if(b)b.click();return !!b;})()`
-  ).catch(() => false);
-  if (clicked) {
-    await new Promise((r) => setTimeout(r, 3000));
-    await waitForComplete(proxy, target);
-  }
-  return Boolean(clicked);
-}
-
 // --- WoS: search a topic, return the first N full-record URLs ---
 async function wosRecordUrls(proxy, topic, count, debug, discoveryUrl = WOS) {
   const tabs = await listTargets(proxy);
@@ -136,7 +119,6 @@ async function wosRecordUrls(proxy, topic, count, debug, discoveryUrl = WOS) {
   if (target) await navigate(proxy, target, discoveryUrl);
   else target = (await newTab(proxy, discoveryUrl)).targetId;
   await waitForComplete(proxy, target);
-  await handleWosAuthPreference(proxy, target);
   await new Promise((r) => setTimeout(r, 1500));
   await evalJs(
     proxy,
@@ -246,34 +228,7 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
       if (strictPublisher) {
         return handoff({ status: wall.status, url: info.url, reason: wall.reason });
       }
-      // Attempt automatic verification before giving up.
-      if (debug) process.stderr.write(`[debug][doi] wall detected: ${wall.status} "${wall.reason}" — attempting auto-verification...\n`);
-      const verifyResult = await handleVerification(proxy, tab, wall, { debug, maxAttempts: 1 });
-      if (verifyResult.passed) {
-        if (debug) process.stderr.write(`[debug][doi] auto-verification passed (${verifyResult.method}), retrying...\n`);
-        // Verification passed — re-read the page state and continue the download loop.
-        const newInfo = await waitForComplete(proxy, tab);
-        const reWall = classifyWall(newInfo.url || "", newInfo.title || "");
-        if (!reWall) {
-          // Wall is gone, fall through to PDF candidate extraction below.
-          // We need to re-read meta candidates, so jump back to the metadata polling loop.
-          info.url = newInfo.url;
-          info.title = newInfo.title;
-          // Clear the title so waitForComplete re-reads it; fall through
-        } else {
-          // Still blocked after auto-verification — hand off to user.
-          finalResult = { doi, status: STATUS.VERIFICATION_AUTO_FAILED, url: info.url, reason: `auto-verify failed (${verifyResult.method || 'unknown'}), still: ${reWall.reason}` };
-          return finalResult;
-        }
-      } else {
-        finalResult = {
-          doi,
-          status: verifyResult.attempted ? STATUS.VERIFICATION_AUTO_FAILED : wall.status,
-          url: info.url,
-          reason: verifyResult.attempted ? `automatic verification did not resolve: ${wall.reason}` : wall.reason,
-        };
-        return finalResult;
-      }
+      return handoff({ status: wall.status, url: info.url, reason: wall.reason });
     }
     // poll: publisher landings often JS-redirect (e.g. linkinghub -> sciencedirect)
     // and inject citation_pdf_url late; re-read a few times before giving up.
@@ -319,22 +274,7 @@ async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = fa
         if (strictPublisher) {
           return handoff({ status: w.status, url: meta.url, reason: w.reason });
         }
-        // Attempt auto-verification before giving up.
-        if (debug) process.stderr.write(`[debug][doi] meta-stage wall: ${w.status} "${w.reason}" — attempting auto-verification...\n`);
-        const vr = await handleVerification(proxy, tab, w, { debug, maxAttempts: 1 });
-        if (vr.passed) {
-          if (debug) process.stderr.write(`[debug][doi] auto-verification passed (${vr.method}), continuing...\n`);
-          // Wall is gone after verification, re-poll meta
-          await new Promise((r) => setTimeout(r, 1500));
-          continue;
-        }
-        finalResult = {
-          doi,
-          status: vr.attempted ? STATUS.VERIFICATION_AUTO_FAILED : w.status,
-          url: meta.url,
-          reason: vr.attempted ? `automatic verification did not resolve: ${w.reason}` : w.reason,
-        };
-        return finalResult;
+        return handoff({ status: w.status, url: meta.url, reason: w.reason });
       }
       if (meta.cand && meta.cand.length) break;
     }
@@ -491,11 +431,16 @@ async function downloadSi(proxy, tab, landingUrl, doi, outDir) {
 
 async function main() {
   const args = parseArgs(process.argv);
+  if (!args.experimentalCdp) {
+    throw new Error(
+      "experimental CDP backend is disabled; confirm a compatible local proxy and pass --experimental-cdp"
+    );
+  }
   fs.mkdirSync(args.out, { recursive: true });
-  const schoolConfig = loadSchoolConfig();
-  const discoveryUrl = discoveryUrlFromConfig(schoolConfig);
-  const cnkiUrl = cnkiUrlFromConfig(schoolConfig, args.cnkiUrl);
-  process.stderr.write(`[config] ${schoolSummary(schoolConfig)}; discovery=${discoveryUrl}; cnki=${cnkiUrl}\n`);
+  const accessConfig = loadAccessConfig();
+  const discoveryUrl = discoveryUrlFromConfig(accessConfig);
+  const cnkiUrl = cnkiUrlFromConfig(accessConfig, args.cnkiUrl);
+  process.stderr.write(`[config] ${accessSummary(accessConfig)}; discovery=${discoveryUrl}; cnki=${cnkiUrl}\n`);
 
   // Fail fast with a friendly message if the CDP proxy isn't running.
   await healthCheck(args.proxy);

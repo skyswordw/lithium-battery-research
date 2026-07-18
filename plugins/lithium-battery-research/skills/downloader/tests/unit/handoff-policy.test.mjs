@@ -63,7 +63,7 @@ test("strict manual handoff keeps the browser tab open", () => {
   );
 });
 
-test("strict challenges skip anti-bot interaction, preserve tabs, and continue the batch", async (t) => {
+test("all challenges skip automatic interaction, preserve tabs, and continue the batch", async (t) => {
   const calls = { new: 0, info: 0, eval: 0, close: 0 };
   const targets = new Map();
   const server = http.createServer(async (request, response) => {
@@ -81,13 +81,16 @@ test("strict challenges skip anti-bot interaction, preserve tabs, and continue t
       calls.new += 1;
       const targetId = `target-${calls.new}`;
       const ieee = /10\.1109/i.test(body);
+      const generic = /10\.1000/i.test(body);
       targets.set(targetId, {
         targetId,
         ready: "complete",
         url: ieee
           ? "https://ieeexplore.ieee.org/document/9211407"
-          : "https://www.sciencedirect.com/science/article/pii/S1",
-        title: "Are you a robot?",
+          : generic
+            ? "https://publisher.example/article/1"
+            : "https://www.sciencedirect.com/science/article/pii/S1",
+        title: generic ? "Cloudflare human verification" : "Are you a robot?",
       });
       response.end(JSON.stringify({ targetId }));
       return;
@@ -122,11 +125,12 @@ test("strict challenges skip anti-bot interaction, preserve tabs, and continue t
     [
       BATCH_SCRIPT,
       "--dois",
-      "10.1109/TTE.2020.3028475,10.1016/j.apenergy.2018.08.070",
+      "10.1109/TTE.2020.3028475,10.1016/j.apenergy.2018.08.070,10.1000/generic",
       "--out",
       output,
       "--proxy",
       `http://127.0.0.1:${address.port}`,
+      "--experimental-cdp",
     ],
     { stdio: ["ignore", "pipe", "pipe"] }
   );
@@ -142,10 +146,40 @@ test("strict challenges skip anti-bot interaction, preserve tabs, and continue t
   const payload = JSON.parse(stdout);
   assert.deepEqual(
     payload.results.map((item) => item.status),
-    [STATUS.PUBLISHER_VERIFICATION_WAITING_USER, STATUS.SCIENCEDIRECT_ROBOT_CHECK]
+    [
+      STATUS.PUBLISHER_VERIFICATION_WAITING_USER,
+      STATUS.SCIENCEDIRECT_ROBOT_CHECK,
+      STATUS.PUBLISHER_VERIFICATION_WAITING_USER,
+    ]
   );
-  assert.equal(calls.new, 2);
-  assert.equal(calls.eval, 0, "strict challenges must not invoke automatic anti-bot strategies");
+  assert.equal(calls.new, 3);
+  assert.equal(calls.eval, 0, "no challenge may invoke automatic browser interaction");
   assert.equal(calls.close, 0, "handoff tabs must remain open for the researcher");
   assert.match(stderr, /browser tab left open for manual PDF download/);
+});
+
+test("automatic challenge solver is not distributed or imported", () => {
+  const antiBot = path.resolve(HERE, "../../scripts/lib/anti-bot.mjs");
+  const batchSource = fs.readFileSync(BATCH_SCRIPT, "utf8");
+  const cnkiSource = fs.readFileSync(path.resolve(HERE, "../../scripts/lib/cnki.mjs"), "utf8");
+  const pdfSource = fs.readFileSync(path.resolve(HERE, "../../scripts/lib/pdf-utils.mjs"), "utf8");
+  assert.equal(fs.existsSync(antiBot), false);
+  assert.doesNotMatch(batchSource, /anti-bot|handleVerification|VERIFICATION_AUTO/);
+  assert.doesNotMatch(cnkiSource, /anti-bot|handleVerification|VERIFICATION_AUTO|auto-attemptable/);
+  assert.doesNotMatch(pdfSource, /sjtu/i);
+  assert.match(cnkiSource, /keepTabOpen = true/);
+});
+
+test("batch runtime requires the explicit experimental CDP gate", async () => {
+  const child = spawn(
+    process.execPath,
+    [BATCH_SCRIPT, "--dois", "10.1000/example", "--out", os.tmpdir()],
+    { stdio: ["ignore", "pipe", "pipe"] }
+  );
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => { stderr += chunk; });
+  const [code] = await once(child, "close");
+  assert.notEqual(code, 0);
+  assert.match(stderr, /experimental CDP backend is disabled/);
 });

@@ -3,6 +3,9 @@ name: citation
 description: Add defensible citations from the configured lithium-battery journal pool to manuscript text. Use when Codex needs to segment claims, search Crossref metadata, map candidate papers to claims, grade support conservatively, or export EndNote tagged text, RIS, or Zotero RDF. Use the strict pool alone when requested; otherwise search both strict and supplement tiers.
 ---
 
+> Modified from the pinned `nature-citation` source by Lithium Battery Research
+> Maintainers. Changes add lithium-battery scope and Finder integration.
+
 # Citation
 
 Turn manuscript claims into a reviewable citation map and one reference-manager export. Never treat metadata relevance as evidence that a paper supports a claim.

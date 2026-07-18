@@ -1,64 +1,58 @@
 ---
 name: downloader
-description: Download lawful open-access or institution-authorized research full text by reusing the user's Chrome session through the bundled Nature Downloader. Use after Finder has produced included papers, when downloading DOI/title lists, configuring a school library route, handling Nature Downloader status results, or preparing successful PDFs for Reader. Requires Node.js 22+, Python 3, Chrome remote debugging, and the external web-access-main CDP proxy.
+description: Acquire lawful open-access or user-authorized research full text after Finder, report auditable download statuses, and prepare successful PDFs for Reader. Use for DOI/title batches, user-supplied resource entries, manual browser handoff, or local PDF preparation. The external CDP backend is experimental and requires an explicit per-run gate. Never interact automatically with CAPTCHA, robot, Turnstile, slider, WAF, login, or identity challenges.
 ---
 
-# Downloader Router
+# Downloader
 
-Use the bundled adaptation of `nature-downloader` as the only download backend. Do not reconstruct its workflow from this Router, `README.md`, or model memory.
+Use this Skill only after the user separately authorizes acquisition. Read [upstream-workflow.md](references/upstream-workflow.md) before every download or browser-handoff task.
 
-## Route Every Request
+## Configure A Runtime Entry
 
-1. Read [manifest.yaml](manifest.yaml).
-2. For any download, school configuration, OA/institutional branch choice, batch operation, status interpretation, Challenge, or user-handoff task, read [upstream-workflow.md](references/upstream-workflow.md) in full before acting.
-3. Follow that pinned upstream workflow without rewriting its operational strategy, status semantics, Chrome/CDP behavior, or Challenge handling.
-4. Load only the approved local adapter needed for the request.
-
-Read [UPSTREAM.md](UPSTREAM.md) only when auditing or synchronizing the vendored implementation. `README.md` and `README_EN.md` are upstream overviews, not substitutes for the complete workflow reference.
-
-## Local Adapters
-
-For Finder output, run:
+Do not use bundled organization presets. Accept only an HTTPS resource or database entry URL supplied by the user for the current environment:
 
 ```bash
-python3 scripts/finder_adapter.py \
-  --finder-dir <finder-output-dir> \
-  --out <download-output-dir>
+python3 scripts/configure_school.py url "https://library.example/resources"
+python3 scripts/configure_school.py show
+python3 scripts/configure_school.py health
 ```
 
-The adapter reads only `decision=include`, calls the upstream DOI/title entry points, and writes `download-mapping.csv` with exactly:
+The historical script filename is retained for command compatibility. It writes only `~/.config/lit-dl/access.json`, rejects embedded credentials, and does not probe the URL.
+
+## Gate The Experimental Backend
+
+The upstream dependency named `web-access-main` has no confirmed authoritative repository, fixed commit, license, or reproducible installation instructions. Do not install it from search results or claim that the browser backend is generally available.
+
+Use the CDP path only when the user already has a compatible local proxy, has authorized the browser task, and explicitly approves the experimental backend for this run:
+
+```bash
+node scripts/preflight.mjs --experimental-cdp
+python3 scripts/finder_adapter.py \
+  --finder-dir <finder-output-dir> \
+  --out <download-output-dir> \
+  --experimental-cdp
+```
+
+Without that gate, stop and offer a manual PDF handoff to Reader.
+
+## Stop At Every Challenge
+
+For every publisher and database:
+
+- classify login, CAPTCHA, robot, Turnstile, slider, WAF, Cloudflare, verification, HTTP 202, and HTTP 403 states as user handoff;
+- do not click, drag, solve, retry, or invoke a challenge handler;
+- leave the challenged browser tab open and continue the batch with the next record;
+- ask the user to complete any lawful action directly in the browser, then attach the PDF or pass its local path to Reader.
+
+## Prepare Reader Input
+
+Successful Finder batches write `download-mapping.csv` with exactly:
 
 ```text
 record_id,doi,file_path,status
 ```
 
-Keep upstream status values unchanged. Use `--open-access` or `--si` only with the meaning defined by the upstream workflow.
-
-Run the advisory dependency visibility check when preparing a real Chrome session:
-
-```bash
-node scripts/preflight.mjs
-```
-
-`web-access-main` is an upstream external dependency. It is not bundled, replaced, or reimplemented here. Preflight does not change upstream execution semantics and its absence does not fail offline development validation.
-
-The local IEEE hook recognizes `10.1109/*`, normalizes an optional Article ID target, and filters PDF candidates from the upstream CDP-rendered page. It reuses upstream Chrome/CDP, authenticated fetch, PDF writing, status, and Challenge behavior. The IEEE route is fixture-verified only; do not claim that a real authorized IEEE download has passed.
-
-## Strict Publisher Handoff
-
-Read [handoff-policy.mjs](scripts/lib/handoff-policy.mjs) before handling IEEE or ScienceDirect. These publishers use a 15-second page-decision window. This is separate from the upstream PDF byte-transfer timeout, which remains long enough for a genuine file download.
-
-For `10.1109/*`, `ieeexplore.ieee.org`, `sciencedirect.com`, and `linkinghub.elsevier.com`:
-
-- stop automatic page interaction on HTTP `202`, HTTP `403`, HTML challenge, CAPTCHA/WAF, an upstream Challenge status, or no usable PDF candidate inside the decision window;
-- do not invoke the upstream multi-strategy automatic verification handler;
-- preserve the existing upstream handoff status and leave the Chrome tab open;
-- continue the batch with the next paper;
-- tell the researcher to use the open tab to download the PDF manually, then either attach it in chat or provide its local path.
-
-Do not retry a strict publisher repeatedly. Do not describe a handoff as lack of institutional entitlement.
-
-For Reader handoff, run:
+Prepare verified success rows for Reader:
 
 ```bash
 python3 ../reader/scripts/reader.py prepare \
@@ -67,21 +61,20 @@ python3 ../reader/scripts/reader.py prepare \
   --output-dir <reader-output-dir>
 ```
 
-Reader consumes only mapping rows whose upstream status denotes a successful PDF and whose `file_path` is present.
-
-For a manually downloaded file, do not add a Downloader import workflow. Pass the attachment or saved file directly to Reader:
+For manually obtained files, bypass Downloader import logic:
 
 ```bash
 python3 ../reader/scripts/reader.py prepare \
-  --pdf <manually-downloaded.pdf> \
+  --pdf <manually-obtained.pdf> \
   --output-dir <reader-output-dir>
 ```
 
-Repeat `--pdf <path>` for multiple files.
+Repeat `--pdf` for multiple files.
 
 ## Boundaries
 
-- Do not add a second backend, legacy acquisition ledger, workflow-consent layer, or additional PDF identity/checksum validation.
-- Preserve upstream PDF/HTML/size checks, school configuration, OA and institutional paths, batch handling, statuses, and Challenge behavior.
-- Do not read or export cookies, passwords, tokens, Authorization headers, local storage, or browser profiles.
-- Do not bypass paywalls. Let Reader handle later readability or content anomalies.
+- Never read, export, or persist passwords, cookies, tokens, authorization headers, browser profiles, local storage, or identity answers.
+- Never bypass paywalls or access controls.
+- Never infer access entitlement from a handoff or failure status.
+- Never describe fixture-only IEEE behavior as a verified real download.
+- Preserve partial failures and canonical statuses without fabricating a successful file.

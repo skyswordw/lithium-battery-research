@@ -1,5 +1,8 @@
 # Script Usage
 
+> Modified from the pinned `nature-citation` source by Lithium Battery Research
+> Maintainers. Changes add Finder handoff and plugin-specific options.
+
 ```bash
 python3 scripts/citation.py [input] [options]
 ```

@@ -1,4 +1,4 @@
 interface:
   display_name: "Lithium Battery Downloader"
-  short_description: "Download Finder papers through OA or authorized Chrome access"
-  default_prompt: "Use $downloader to convert my Finder includes, run the bundled Nature Downloader through my authorized Chrome session, and prepare successful PDFs for Reader."
+  short_description: "Prepare lawful paper files with safe browser handoff"
+  default_prompt: "Use $downloader to prepare my Finder includes through lawful open-access or a user-authorized browser route, stop at every verification challenge, and pass successful PDFs to Reader."

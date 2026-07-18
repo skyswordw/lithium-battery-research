@@ -168,6 +168,87 @@ class ResearchBriefDomainTests(unittest.TestCase):
             json.dumps(document["concept_groups"], ensure_ascii=False).casefold(),
         )
 
+    def test_chinese_undecided_system_candidates_remain_an_open_question(self) -> None:
+        for prompt in (
+            "我想研究电池热失控传播，但还没想好做到单体、模组还是电池包",
+            "热失控传播的层级尚未确定，可能是单体、模组或电池包",
+        ):
+            with self.subTest(prompt=prompt):
+                document = self.plan(prompt)
+                brief = protocol.research_brief_from_protocol(document)
+                question = next(
+                    item
+                    for item in brief["questions"]
+                    if item["id"] == "object-system"
+                )
+                self.assertEqual(
+                    "proposed-default",
+                    brief["dimension_sources"]["object_system"],
+                )
+                self.assertTrue(
+                    {"battery cell", "battery module", "battery pack"}.issubset(
+                        {item["value"] for item in question["options"]}
+                    )
+                )
+                self.assertEqual(
+                    {"battery cell", "battery module", "battery pack"},
+                    set(question["default"]),
+                )
+
+    def test_english_unsure_system_candidates_remain_an_open_question(self) -> None:
+        document = self.plan(
+            "I am unsure whether thermal runaway propagation should focus on "
+            "the cell, module, or pack level."
+        )
+        brief = protocol.research_brief_from_protocol(document)
+        question = next(
+            item for item in brief["questions"] if item["id"] == "object-system"
+        )
+        self.assertTrue(
+            {"battery cell", "battery module", "battery pack"}.issubset(
+                {item["value"] for item in question["options"]}
+            )
+        )
+        self.assertEqual(
+            {"battery cell", "battery module", "battery pack"},
+            set(brief["dimensions"]["object_system"]),
+        )
+
+    def test_explicit_module_and_pack_scope_is_still_treated_as_selected(self) -> None:
+        for prompt in (
+            "Study thermal runaway propagation from battery modules to battery packs.",
+            "The trigger temperature is not decided; study propagation from "
+            "battery modules to battery packs.",
+        ):
+            with self.subTest(prompt=prompt):
+                document = self.plan(prompt)
+                brief = protocol.research_brief_from_protocol(document)
+                self.assertNotIn("object-system", question_ids(document))
+                self.assertEqual(
+                    {"battery module", "battery pack"},
+                    set(brief["dimensions"]["object_system"]),
+                )
+
+    def test_declared_system_question_is_allowed_for_undecided_candidates(self) -> None:
+        document = self.plan(
+            "我还没决定研究单体、模组还是电池包层级的热失控传播",
+            scope_questions=[
+                {
+                    "dimension": "object_system",
+                    "prompt": "热失控传播应聚焦哪个系统层级？",
+                    "selection_mode": "multiple",
+                    "options": [
+                        {"value": "battery cell", "label": "电芯"},
+                        {"value": "battery module", "label": "模组"},
+                        {"value": "battery pack", "label": "电池包"},
+                    ],
+                    "default": ["battery cell", "battery module", "battery pack"],
+                    "risk": "不同层级的传播边界和证据不能直接合并。",
+                }
+            ],
+        )
+        self.assertIn("object-system", question_ids(document))
+
     def test_aging_outcome_is_preserved_without_reasking_it(self) -> None:
         document = self.plan(
             "Lithium-ion battery aging measured by capacity fade and resistance growth"

@@ -1,4 +1,4 @@
-// Status codes for the SJTU literature downloader.
+// Status codes for the literature downloader.
 //
 // This is the single source of truth for status naming. Both the batch script
 // and the manifest/retry TSVs MUST use these codes. The SKILL.md "Status
@@ -24,10 +24,6 @@ export const STATUS = Object.freeze({
   SCIENCEDIRECT_ROBOT_CHECK: "sciencedirect_robot_check",
   RETRY_AFTER_USER_VERIFICATION: "retry_after_user_verification",
 
-  // auto-verification (new — attempted automatic CAPTCHA/slider/robot check solving)
-  VERIFICATION_AUTO_PASSED: "verification_auto_passed",
-  VERIFICATION_AUTO_FAILED: "verification_auto_failed",
-
   // do-not-retry
   DO_NOT_AUTO_RETRY: "do_not_auto_retry",
   URL_NEEDS_REPAIR: "url_needs_repair",
@@ -47,15 +43,15 @@ export const STATUS = Object.freeze({
   FAILED_AFTER_RETRY: "failed_after_retry",
 });
 
-// Hosts that mean "institutional login wall — stop and hand to user".
+// Login/federation paths always mean "stop and hand to user".
 const INSTITUTIONAL_HOST_RE =
-  /jaccount\.sjtu|idp\.sjtu|carsi\.edu|\/shibboleth|\/samlsso|\/wayf|\/sso\b/i;
+  /\/shibboleth|\/samlsso|\/wayf|\/sso\b|\/auth(?:entication)?\b|\/login\b/i;
 
 // Publisher anti-bot / verification signals (checked against title + body).
 const ROBOT_CHECK_RE =
   /captcha|are you a robot|cloudflare|verify you are human|unusual traffic|bot verification|challenge/i;
 
-// Slider/drag CAPTCHA signals — auto-attemptable, return regular verification status.
+// Slider/drag CAPTCHA signals. These always require user handoff.
 const SLIDER_CAPTCHA_RE =
   /滑块验证|滑动验证|拖动滑块|拼图验证|请按住滑块|请拖动|请滑动|drag the slider|slide to verify|slide to unlock|slider verification/i;
 
@@ -83,11 +79,11 @@ export function classifyWall(url, title, bodyHint = "") {
   const u = (url || "").toLowerCase();
   const s = ((title || "") + " " + (bodyHint || "")).toLowerCase();
 
-  // 1. Institutional login wall (jAccount / CARSI / Shibboleth / SSO).
+  // 1. Login or federation wall.
   //    Only the URL host decides this — publisher pages legitimately contain
   //    "Log in" links and must not be misclassified as needing the user.
   if (INSTITUTIONAL_HOST_RE.test(u)) {
-    return { status: STATUS.CARSI_WAITING_USER, reason: "institutional login wall" };
+    return { status: STATUS.CARSI_WAITING_USER, reason: "login or federation wall" };
   }
 
   // 2. ScienceDirect robot check (specific, worth its own status).
@@ -95,9 +91,9 @@ export function classifyWall(url, title, bodyHint = "") {
     return { status: STATUS.SCIENCEDIRECT_ROBOT_CHECK, reason: "ScienceDirect robot check" };
   }
 
-  // 3. Slider / drag CAPTCHA — auto-attemptable, classify as publisher verification.
+  // 3. Slider / drag CAPTCHA: never interact automatically.
   if (SLIDER_CAPTCHA_RE.test(s)) {
-    return { status: STATUS.PUBLISHER_VERIFICATION_WAITING_USER, reason: "slider captcha — auto-attemptable" };
+    return { status: STATUS.PUBLISHER_VERIFICATION_WAITING_USER, reason: "slider captcha requires user handoff" };
   }
 
   // 4. Generic publisher verification (CAPTCHA / Cloudflare / bot check).
@@ -142,8 +138,7 @@ export function isUserHandoff(status) {
     status === STATUS.CARSI_RESOLVED_RETRY_NEEDED ||
     status === STATUS.PUBLISHER_VERIFICATION_WAITING_USER ||
     status === STATUS.SCIENCEDIRECT_ROBOT_CHECK ||
-    status === STATUS.RETRY_AFTER_USER_VERIFICATION ||
-    status === STATUS.VERIFICATION_AUTO_FAILED
+    status === STATUS.RETRY_AFTER_USER_VERIFICATION
   );
 }
 

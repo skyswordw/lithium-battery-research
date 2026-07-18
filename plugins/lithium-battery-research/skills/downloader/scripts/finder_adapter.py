@@ -23,7 +23,6 @@ MANUAL_HANDOFF_STATUSES = frozenset({
     "publisher_verification_waiting_user",
     "sciencedirect_robot_check",
     "publisher_blocked_waiting_user",
-    "verification_auto_failed",
 })
 Runner = Callable[..., subprocess.CompletedProcess[str]]
 
@@ -144,6 +143,7 @@ def run_downloads(
     open_access: bool,
     include_si: bool,
     batch_size: int,
+    experimental_cdp: bool = False,
     batch_timeout_seconds: int | None = None,
     runner: Runner = subprocess.run,
 ) -> list[dict[str, str]]:
@@ -173,6 +173,8 @@ def run_downloads(
         ]
         if include_si:
             command.append("--si")
+        if experimental_cdp:
+            command.append("--experimental-cdp")
         payload = invoke(
             command,
             runner,
@@ -199,6 +201,8 @@ def run_downloads(
         command.extend(["--out", str(output_dir), "--proxy", proxy])
         if include_si:
             command.append("--si")
+        if experimental_cdp:
+            command.append("--experimental-cdp")
         results = result_rows(
             invoke(
                 command,
@@ -226,6 +230,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--proxy", default="http://127.0.0.1:3456")
     parser.add_argument("--open-access", action="store_true")
     parser.add_argument("--si", action="store_true")
+    parser.add_argument(
+        "--experimental-cdp",
+        action="store_true",
+        help="explicitly enable the unverified external CDP backend after manual compatibility review",
+    )
     parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
     parser.add_argument(
         "--batch-timeout-seconds",
@@ -249,6 +258,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.batch_timeout_seconds is not None and args.batch_timeout_seconds < 30:
         print("error: --batch-timeout-seconds must be at least 30", file=sys.stderr)
         return 2
+    if not args.experimental_cdp:
+        print(
+            "error: external CDP backend is experimental; review it manually and pass --experimental-cdp",
+            file=sys.stderr,
+        )
+        return 2
     ledger = args.ledger or args.finder_dir / "02-paper-ledger.csv"
     output_dir = args.out.expanduser().resolve()
     mapping_path = (args.mapping or output_dir / "download-mapping.csv").expanduser().resolve()
@@ -264,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             open_access=args.open_access,
             include_si=args.si,
             batch_size=args.batch_size,
+            experimental_cdp=args.experimental_cdp,
             batch_timeout_seconds=args.batch_timeout_seconds,
         )
         write_mapping(mapping_path, rows)

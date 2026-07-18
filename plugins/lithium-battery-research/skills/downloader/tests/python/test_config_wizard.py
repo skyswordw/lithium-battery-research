@@ -1,6 +1,7 @@
 import importlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -14,120 +15,73 @@ SCRIPT = ROOT / "scripts" / "configure_school.py"
 
 
 class ConfigWizardTest(unittest.TestCase):
-    def test_start_asks_for_library_resource_url_first(self):
-        sys.path.insert(0, str(SRC))
-        try:
-            wizard = importlib.import_module("wizard")
-            wizard = importlib.reload(wizard)
+    def _modules(self, config_dir: str):
+        os.environ["LIT_DL_CONFIG_DIR"] = config_dir
+        if str(SRC) not in sys.path:
+            sys.path.insert(0, str(SRC))
+        config = importlib.import_module("config")
+        wizard = importlib.import_module("wizard")
+        return importlib.reload(config), importlib.reload(wizard)
+
+    def test_start_requests_only_a_user_supplied_https_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, wizard = self._modules(tmp)
             prompt = wizard.Wizard().start()
-        finally:
-            if str(SRC) in sys.path:
-                sys.path.remove(str(SRC))
+        self.assertIn("HTTPS", prompt)
+        self.assertIn("authorized", prompt)
+        self.assertNotRegex(prompt.casefold(), r"school|university|sso|carsi|preset")
 
-        self.assertIn("图书馆", prompt)
-        self.assertIn("资源", prompt)
-        self.assertIn("链接", prompt)
-        self.assertNotIn("请问你所在的学校或单位是", prompt)
-
-    def test_infer_whu_metaersp_portal_from_resource_url(self):
-        sys.path.insert(0, str(SRC))
-        try:
-            wizard = importlib.import_module("wizard")
-            wizard = importlib.reload(wizard)
-            result = wizard.infer_access_from_url("https://whu.metaersp.cn/personalIndex")
-        finally:
-            if str(SRC) in sys.path:
-                sys.path.remove(str(SRC))
-
-        self.assertEqual(result["entry_type"], "resource_portal")
-        self.assertEqual(result["auth_type"], "cas")
-        self.assertEqual(result["sso_domain"], "cas.whu.edu.cn")
-        self.assertEqual(result["resource_entry"], "https://whu.metaersp.cn/personalIndex")
-        self.assertEqual(result["institution_hint"], "whu")
-
-    def test_infer_cas_login_service_callback_from_resource_url(self):
-        sys.path.insert(0, str(SRC))
-        try:
-            wizard = importlib.import_module("wizard")
-            wizard = importlib.reload(wizard)
-            result = wizard.infer_access_from_url(
-                "https://cas.whu.edu.cn/authserver/login?service=http%3A%2F%2Fuas.metaauth.com%2Fcasservice%2Fwhu%2FserviceValidate"
-            )
-        finally:
-            if str(SRC) in sys.path:
-                sys.path.remove(str(SRC))
-
-        self.assertEqual(result["entry_type"], "cas_login")
-        self.assertEqual(result["auth_type"], "cas")
-        self.assertEqual(result["sso_domain"], "cas.whu.edu.cn")
-        self.assertEqual(result["service_host"], "uas.metaauth.com")
-        self.assertEqual(result["institution_hint"], "whu")
-
-    def test_resource_url_flow_can_save_schema_valid_config(self):
+    def test_infer_is_local_and_does_not_derive_identity_or_auth_details(self):
         with tempfile.TemporaryDirectory() as tmp:
-            old_env = os.environ.copy()
-            os.environ["LIT_DL_CONFIG_DIR"] = tmp
-            sys.path.insert(0, str(SRC))
-            try:
-                config = importlib.import_module("config")
-                wizard = importlib.import_module("wizard")
-                config = importlib.reload(config)
-                wizard = importlib.reload(wizard)
-                w = wizard.Wizard()
-                w.handle_step1("https://whu.metaersp.cn/personalIndex")
-                result = w.handle_step7("1")
+            _, wizard = self._modules(tmp)
+            result = wizard.infer_access_from_url("https://library.example/resources#section")
+        self.assertEqual(result["entry_type"], "user_supplied_resource")
+        self.assertEqual(result["entry_host"], "library.example")
+        self.assertEqual(result["resource_entry"], "https://library.example/resources")
+        self.assertEqual(result["network_requests"], 0)
+        self.assertNotIn("institution_hint", result)
+        self.assertNotIn("sso_domain", result)
 
-                self.assertEqual(result["next"], "done")
-                saved = Path(result["data"]["path"])
-                data = json.loads(saved.read_text(encoding="utf-8"))
-                self.assertEqual(data["school"]["source"], "resource_url")
-                self.assertEqual(data["auth"]["sso_domain"], "cas.whu.edu.cn")
-                self.assertEqual(data["discovery"]["resource_portal_url"], "https://whu.metaersp.cn/personalIndex")
-            finally:
-                if str(SRC) in sys.path:
-                    sys.path.remove(str(SRC))
-                os.environ.clear()
-                os.environ.update(old_env)
-
-    def test_preset_configuration_uses_temp_config_dir(self):
+    def test_runtime_url_flow_saves_minimal_private_config(self):
         with tempfile.TemporaryDirectory() as tmp:
-            old_env = os.environ.copy()
-            os.environ["LIT_DL_CONFIG_DIR"] = tmp
-            sys.path.insert(0, str(SRC))
-            try:
-                config = importlib.import_module("config")
-                wizard = importlib.import_module("wizard")
-                config = importlib.reload(config)
-                wizard = importlib.reload(wizard)
+            config, wizard = self._modules(tmp)
+            result = wizard.Wizard().configure_from_url("https://library.example/resources")
+            saved = Path(result["path"])
+            data = json.loads(saved.read_text(encoding="utf-8"))
+            mode = saved.stat().st_mode & 0o777
+        self.assertEqual(saved.name, "access.json")
+        self.assertEqual(mode, 0o600)
+        self.assertEqual(data["access"]["resource_entry_url"], "https://library.example/resources")
+        self.assertNotIn("school", data)
+        self.assertNotIn("auth", data)
+        self.assertEqual(config.validate(data), [])
 
-                result = wizard.Wizard().configure_from_preset("交大")
-                saved = Path(result["path"])
+    def test_rejects_embedded_credentials_and_non_https_urls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            _, wizard = self._modules(tmp)
+            for url in ("http://library.example/resources", "https://user:secret@library.example/resources"):
+                with self.subTest(url=url):
+                    result = wizard.Wizard().handle_step1(url)
+                    self.assertEqual(result["next"], "retry")
 
-                self.assertEqual(saved.parent, Path(tmp))
-                self.assertTrue(saved.exists())
-                self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
-                data = json.loads(saved.read_text(encoding="utf-8"))
-                self.assertEqual(data["school"]["name"], "上海交通大学")
-                self.assertEqual(data["auth"]["sso_domain"], "jaccount.sjtu.edu.cn")
-                self.assertEqual(data["auth"]["carsi_entry"], "https://jaccount.sjtu.edu.cn/")
-            finally:
-                if str(SRC) in sys.path:
-                    sys.path.remove(str(SRC))
-                os.environ.clear()
-                os.environ.update(old_env)
+    def test_no_school_preset_assets_or_loader_are_distributed(self):
+        self.assertFalse((ROOT / "data" / "schools.yaml").exists())
+        self.assertFalse((SRC / "schools_loader.py").exists())
 
-    def test_sjtu_preset_does_not_use_parameterless_oauth_login(self):
-        sys.path.insert(0, str(SRC))
-        try:
-            schools_loader = importlib.import_module("schools_loader")
-            schools_loader = importlib.reload(schools_loader)
-            preset = schools_loader.match_school("上海交通大学")
-        finally:
-            if str(SRC) in sys.path:
-                sys.path.remove(str(SRC))
-
-        self.assertIsNotNone(preset)
-        self.assertNotEqual(preset["auth"]["carsi_entry"], "https://jaccount.sjtu.edu.cn/oauth2/login")
+    def test_public_runtime_has_no_bundled_organization_identity_or_login_endpoint(self):
+        forbidden = (
+            re.compile(r"重庆大学", re.I),
+            re.compile(r"\bCQU\b", re.I),
+            re.compile(r"cas\.cqu|jaccount\.sjtu|idp\.sjtu", re.I),
+        )
+        corpus = "\n".join(
+            path.read_text(encoding="utf-8", errors="replace")
+            for path in ROOT.rglob("*")
+            if path.is_file()
+            and "tests" not in path.parts
+            and path.suffix.lower() in {".md", ".json", ".mjs", ".py", ".tsv", ".yaml", ".yml"}
+        )
+        self.assertFalse([pattern.pattern for pattern in forbidden if pattern.search(corpus)])
 
     def test_cli_show_reports_missing_config(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -140,72 +94,93 @@ class ConfigWizardTest(unittest.TestCase):
                 text=True,
                 capture_output=True,
             )
-
         self.assertEqual(result.returncode, 2)
-        self.assertIn("尚未配置", result.stdout)
+        self.assertIn("not configured", result.stdout)
 
-    def test_cli_url_configures_from_resource_entry(self):
+    def test_cli_url_configures_from_runtime_entry(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = os.environ.copy()
             env["LIT_DL_CONFIG_DIR"] = tmp
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "url", "https://whu.metaersp.cn/personalIndex"],
+                [sys.executable, str(SCRIPT), "url", "https://library.example/resources"],
                 cwd=ROOT,
                 env=env,
                 text=True,
                 capture_output=True,
             )
-
+            saved = json.loads((Path(tmp) / "access.json").read_text(encoding="utf-8"))
         self.assertEqual(result.returncode, 0, result.stderr)
-        data = json.loads(result.stdout)
-        self.assertTrue(data["ok"])
-        self.assertEqual(data["entry_type"], "resource_portal")
-        self.assertEqual(data["sso_domain"], "cas.whu.edu.cn")
+        self.assertTrue(json.loads(result.stdout)["ok"])
+        self.assertEqual(saved["access"]["resource_entry_url"], "https://library.example/resources")
 
-    def test_cli_infer_does_not_save_config(self):
+    def test_cli_infer_does_not_save_or_contact_endpoint(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = os.environ.copy()
             env["LIT_DL_CONFIG_DIR"] = tmp
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "infer", "https://whu.metaersp.cn/personalIndex"],
+                [sys.executable, str(SCRIPT), "infer", "https://library.example/resources"],
                 cwd=ROOT,
                 env=env,
                 text=True,
                 capture_output=True,
             )
-
-            self.assertFalse((Path(tmp) / "school.json").exists())
-
+            self.assertFalse((Path(tmp) / "access.json").exists())
         self.assertEqual(result.returncode, 0, result.stderr)
-        data = json.loads(result.stdout)
-        self.assertEqual(data["entry_type"], "resource_portal")
+        self.assertEqual(json.loads(result.stdout)["network_requests"], 0)
 
-    def test_cli_cnki_url_updates_existing_config(self):
+    def test_cli_has_no_preset_or_list_commands(self):
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), "preset", "anything"],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("preset", result.stdout)
+
+    def test_cli_updates_user_supplied_discovery_url(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = os.environ.copy()
             env["LIT_DL_CONFIG_DIR"] = tmp
-            preset = subprocess.run(
-                [sys.executable, str(SCRIPT), "preset", "交大"],
+            configured = subprocess.run(
+                [sys.executable, str(SCRIPT), "url", "https://library.example/resources"],
                 cwd=ROOT,
                 env=env,
                 text=True,
                 capture_output=True,
             )
-            self.assertEqual(preset.returncode, 0, preset.stderr)
+            self.assertEqual(configured.returncode, 0, configured.stderr)
+            updated = subprocess.run(
+                [sys.executable, str(SCRIPT), "cnki-url", "https://search.example/cnki"],
+                cwd=ROOT,
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            saved = json.loads((Path(tmp) / "access.json").read_text(encoding="utf-8"))
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        self.assertEqual(saved["discovery"]["cnki_url"], "https://search.example/cnki")
 
+    def test_health_check_is_local_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = os.environ.copy()
+            env["LIT_DL_CONFIG_DIR"] = tmp
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "url", "https://library.example/resources"],
+                cwd=ROOT,
+                env=env,
+                check=True,
+                capture_output=True,
+            )
             result = subprocess.run(
-                [sys.executable, str(SCRIPT), "cnki-url", "https://kns.cnki.net/kns8s/defaultresult/index"],
+                [sys.executable, str(SCRIPT), "health"],
                 cwd=ROOT,
                 env=env,
                 text=True,
                 capture_output=True,
             )
-
-            self.assertEqual(result.returncode, 0, result.stderr)
-            data = json.loads(result.stdout)
-            self.assertTrue(data["ok"])
-            saved = json.loads((Path(tmp) / "school.json").read_text(encoding="utf-8"))
-            self.assertEqual(saved["discovery"]["cnki_url"], "https://kns.cnki.net/kns8s/defaultresult/index")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["network_requests"], 0)
 
 
 if __name__ == "__main__":

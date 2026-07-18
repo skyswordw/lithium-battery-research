@@ -258,6 +258,18 @@ ZH_RISKS = {
     "exclusions": "未说明排除项会增加筛选噪声并改变最终纳入范围。",
 }
 
+SYSTEM_LEVEL_CANDIDATE_PATTERNS = (
+    r"\b(?:battery[ -])?cell(?:[ -]level)?\b|电芯|单体(?:电池)?",
+    r"\b(?:battery[ -])?module(?:[ -]level)?\b|模组",
+    r"\b(?:battery[ -])?pack(?:[ -]level)?\b|电池包",
+)
+SYSTEM_LEVEL_UNCERTAINTY_PATTERN = re.compile(
+    r"\b(?:unsure|uncertain|undecided)\b|"
+    r"\b(?:not sure|not decided|have not decided|haven't decided)\b|"
+    r"还没(?:想好|决定|确定)|尚未(?:决定|确定)|未(?:决定|确定)|不确定|没想好",
+    re.I,
+)
+
 
 class ResearchBriefError(ValueError):
     """Raised when a brief or terminology pack violates its deterministic contract."""
@@ -427,6 +439,37 @@ def _contains_cjk(value: str) -> bool:
     return re.search(r"[\u3400-\u9fff]", value) is not None
 
 
+def _has_undecided_system_candidates(question: str) -> bool:
+    for segment in re.split(r"[.;。；!?！？]+", question):
+        uncertainty = SYSTEM_LEVEL_UNCERTAINTY_PATTERN.search(segment)
+        if not uncertainty:
+            continue
+        candidate_count = sum(
+            re.search(pattern, segment, re.I) is not None
+            for pattern in SYSTEM_LEVEL_CANDIDATE_PATTERNS
+        )
+        if candidate_count < 2:
+            continue
+        if _contains_cjk(segment):
+            if re.search(
+                r"(?:层级|范围|对象).{0,24}(?:还没|尚未|未决定|未确定|不确定|没想好)|"
+                r"(?:还没|尚未|未决定|未确定|不确定|没想好).{0,24}"
+                r"(?:做到|研究|聚焦|选择|选|可能是|单体|电芯|模组|电池包)",
+                segment,
+            ):
+                return True
+        elif re.search(
+            r"(?:unsure|uncertain|undecided|not sure|not decided|"
+            r"have not decided|haven't decided).{0,48}\b(?:whether|if|between|among)\b|"
+            r"\b(?:system level|level|scope|focus)\b.{0,32}"
+            r"(?:unsure|uncertain|undecided|not decided)",
+            segment,
+            re.I,
+        ):
+            return True
+    return False
+
+
 def _display_alias(concept: Mapping[str, Any], *, chinese: bool) -> str:
     aliases = []
     seen: set[str] = set()
@@ -483,6 +526,12 @@ def _localized_spec(
     packs: Sequence[Mapping[str, Any]],
 ) -> dict[str, Any] | None:
     spec = deepcopy(BASE_QUESTION_SPECS[dimension])
+    if dimension == "object_system" and _has_undecided_system_candidates(question):
+        system_values = {"battery cell", "battery module", "battery pack"}
+        spec["options"] = [
+            option for option in spec["options"] if option[0] in system_values
+        ]
+        spec["default"] = ["battery cell", "battery module", "battery pack"]
     if dimension in {"intervention_mechanism", "outcome"}:
         options = _pack_options(dimension, question, packs)
         if not options:
@@ -632,9 +681,12 @@ def _derive_dimensions(
 ) -> set[str]:
     broad_dimensions: set[str] = set()
     matches = _concept_matches(question, packs)
+    undecided_system = _has_undecided_system_candidates(question)
     for concept in matches:
         dimension = CONCEPT_DIMENSIONS.get(concept["id"])
         if not dimension or sources[dimension] == "user-supplied":
+            continue
+        if dimension == "object_system" and undecided_system:
             continue
         value = concept["matched_aliases"][0]
         dimensions[dimension] = _unique([*dimensions[dimension], value])

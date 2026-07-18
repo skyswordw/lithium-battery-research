@@ -90,6 +90,7 @@ class FinderAdapterTests(unittest.TestCase):
             open_access=True,
             include_si=False,
             batch_size=20,
+            experimental_cdp=True,
             runner=runner,
         )
         self.assertEqual(
@@ -110,6 +111,7 @@ class FinderAdapterTests(unittest.TestCase):
             rows,
         )
         self.assertEqual(2, len(calls))
+        self.assertTrue(all("--experimental-cdp" in command for command in calls))
 
     def test_missing_browser_is_written_as_normal_upstream_failure(self) -> None:
         self.write_ledger()
@@ -140,6 +142,13 @@ class FinderAdapterTests(unittest.TestCase):
         self.assertEqual(180, adapter.invocation_timeout(1))
         self.assertEqual(780, adapter.invocation_timeout(5))
         self.assertEqual(90, adapter.invocation_timeout(5, configured_seconds=90))
+
+    def test_cli_requires_explicit_experimental_cdp_gate(self) -> None:
+        self.assertEqual(
+            2,
+            adapter.main(["--ledger", str(self.ledger), "--out", str(self.out)]),
+        )
+        self.assertFalse(self.out.exists())
 
     def test_manual_handoff_statuses_are_reportable_by_record_id(self) -> None:
         rows = [

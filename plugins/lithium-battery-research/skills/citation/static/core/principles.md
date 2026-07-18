@@ -1,5 +1,8 @@
 # Core Principles
 
+> Modified from the pinned `nature-citation` source by Lithium Battery Research
+> Maintainers. Changes add the plugin's journal-scope policy.
+
 - Segment manuscript text into stable claim units before searching.
 - Search active journals from `../../shared/journal-pool.csv`; use both tiers by default and `strict` only on explicit request.
 - Prefer Crossref and DOI metadata for discovery and bibliographic fields.

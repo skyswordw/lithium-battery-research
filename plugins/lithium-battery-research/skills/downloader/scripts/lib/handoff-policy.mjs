@@ -53,7 +53,7 @@ export function strictPublisherHandoff({
     status,
     url,
     reason,
-    publisher: publisher || strictPublisherFor({ doi, url }) || "strict-publisher",
+    publisher: publisher || strictPublisherFor({ doi, url }) || "publisher",
     manual_action: "download the PDF in the open Chrome tab, then attach it or pass its path to Reader --pdf",
   };
 }

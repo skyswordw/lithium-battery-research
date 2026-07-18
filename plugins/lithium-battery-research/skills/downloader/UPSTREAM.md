@@ -5,48 +5,40 @@
 - Commit: `22cff091926dddd2ca54bde7d7693aba92c2c7e9`
 - Commit date: 2026-07-15
 - Upstream license: MIT; retained in `LICENSE`
+- Local plugin version: `0.4.6`
 
-The pinned commit was also the upstream `main` HEAD when this adaptation was prepared on 2026-07-15.
+The pinned commit was the upstream `main` HEAD when the adaptation was prepared. This plugin intentionally diverges from the pinned operating policy to satisfy its public privacy and anti-automation boundaries.
 
-## Local Changes
+## External CDP Dependency
 
-The following list is exhaustive for the pinned import.
+The imported scripts refer to an external runtime named `web-access-main`. A GitHub repository and code search on 2026-07-18 found copies and references to the name but no authoritative standalone source tied to the upstream project. The upstream subdirectory does not vendor it or identify a repository, fixed commit, license, or reproducible installation command.
 
-### Inside `skills/downloader`
+The CDP backend is therefore experimental. The plugin does not install that dependency, does not recommend a search result as its source, and requires `--experimental-cdp` after the user manually reviews an already available compatible proxy. Preflight reports the unresolved provenance rather than treating a reachable port as source verification.
 
-- `SKILL.md`: rename the Skill to `downloader` and use a thin Router for the lithium-battery Finder-to-Reader adapters and maintenance boundaries.
-- `references/upstream-workflow.md`: preserve the pinned upstream `SKILL.md` byte-for-byte, including its complete 587-line operating protocol. Its SHA-256 is `130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e`. `README.md` and `README_EN.md` remain the shorter upstream overviews and are not substitutes for this workflow.
-- `agents/openai.yaml` and `manifest.yaml`: use the local Skill name, UI text, plugin-aligned version `0.4.5`, and explicit loading conditions for the complete upstream workflow and strict-publisher handoff policy.
-- `scripts/finder_adapter.py`: read Finder `02-paper-ledger.csv`, process only included records, invoke the upstream DOI/title CLI, and write `download-mapping.csv` with `record_id,doi,file_path,status`. The local adapter defaults to five records per batch, derives a bounded process timeout instead of waiting 30 minutes for every invocation, and prints a manual-download prompt when the minimal mapping contains upstream handoff statuses.
-- `scripts/preflight.mjs`: provide an advisory visibility check for Node, Python, the external `web-access-main/scripts/check-deps.mjs`, and the CDP proxy. It is not invoked by the adapter or upstream CLI, does not install anything, and does not change upstream execution semantics.
-- `scripts/lib/ieee.mjs`: identify `10.1109` DOI routes and filter IEEE PDF candidates found in a rendered page.
-- `scripts/lib/handoff-policy.mjs`: centralize the approved 15-second page-decision window for IEEE and ScienceDirect, map HTTP 202/403 and challenge outcomes to existing upstream statuses, and identify handoff tabs that must remain open. It does not change the separate upstream PDF byte-transfer timeout.
-- `scripts/batch_download.mjs`: add only the imports and small call sites needed to use `scripts/lib/ieee.mjs` and `scripts/lib/handoff-policy.mjs`; strict publishers skip the upstream multi-strategy automatic verification handler, preserve the browser tab for manual handoff, and let the batch continue. All other routes retain upstream Chrome/CDP, authenticated fetch, PDF writing, status, and challenge behavior.
-- `tests/python/test_finder_adapter.py`: cover the Finder adapter, bounded batch defaults, and normal missing-browser failure mapping.
-- `tests/fixtures/ieee-9211407.json` and `tests/unit/ieee.test.mjs`: cover the approved IEEE DOI, Article ID, target URL, and offline candidate discovery fixture.
-- `tests/unit/handoff-policy.test.mjs`: cover centralized strict-publisher routing, decision deadlines, status reuse, no automatic challenge interaction, open-tab handoff, and continuation to the next paper.
-- `UPSTREAM.md`: record this provenance and synchronization contract.
+## Exhaustive Local Differences
 
-All other files under `skills/downloader`, including `LICENSE`, are byte-for-byte identical to the pinned upstream commit.
+Relative to the pinned `skills/nature-downloader` tree:
 
-### Outside `skills/downloader`
+- `SKILL.md`, `README.md`, `README_EN.md`, `manifest.yaml`, and `agents/openai.yaml` describe the v0.4.6 privacy, challenge-handoff, Reader, and experimental-backend policy.
+- `references/upstream-workflow.md` is a safe local operating workflow, not the byte-identical upstream router. It removes automatic challenge interaction and organization preset instructions.
+- `data/schools.yaml`, `data/school.schema.json`, and `src/schools_loader.py` are removed. `data/access.schema.json`, `src/config.py`, `src/wizard.py`, `src/validators.py`, `src/health_check.py`, and `scripts/configure_school.py` accept only a user-supplied HTTPS resource entry at runtime, make no configuration-time network request, and write owner-only `access.json`. The historical script filename is retained for command compatibility.
+- `scripts/lib/school-config.mjs` reads the neutral runtime `access.json`; `requirements.txt` no longer includes PyYAML.
+- `scripts/lib/anti-bot.mjs` is removed. `scripts/batch_download.mjs`, `scripts/lib/cnki.mjs`, `scripts/lib/status-codes.mjs`, and `scripts/lib/handoff-policy.mjs` classify every login, CAPTCHA, robot, Turnstile, slider, WAF, Cloudflare, HTTP 202, and HTTP 403 state as user handoff without clicking, dragging, solving, or retrying. Handoff tabs remain open.
+- `scripts/batch_download.mjs`, `scripts/finder_adapter.py`, and `scripts/preflight.mjs` require the explicit `--experimental-cdp` manual gate. Preflight records that the external backend source, commit, license, and installation instructions are unresolved.
+- `scripts/lib/ieee.mjs` and `scripts/lib/handoff-policy.mjs` retain focused IEEE and ScienceDirect routing, but the no-interaction rule now applies to every host.
+- `scripts/finder_adapter.py` remains the Finder include-to-mapping adapter. `scripts/preflight.mjs`, `tests/fixtures/ieee-9211407.json`, `tests/python/test_finder_adapter.py`, `tests/unit/ieee.test.mjs`, and `tests/unit/handoff-policy.test.mjs` remain local additions.
+- `tests/python/test_config_wizard.py`, `tests/unit/school-config.test.mjs`, and `tests/unit/status-codes.test.mjs` enforce runtime-only configuration and manual challenge handoff.
+- `docs/superpowers/plans/2026-06-21-nature-downloader-merge.md` and `examples/carsi-retry-template.tsv` are removed. `examples/publisher-verification-template.tsv` records manual handoff without an automatic attempt.
+- Organization-specific comments and temporary browser variable names are neutralized in `scripts/lib/cdp-utils.mjs`, `scripts/lib/pdf-utils.mjs`, and `scripts/browser_pdf_downloader.mjs`.
+- The Reader mapping contract and release validation remain outside this directory.
 
-- `skills/reader/SKILL.md`, `skills/reader/scripts/reader.py`, and `skills/reader/tests/test_reader.py`: accept the minimal mapping by `record_id`, consume only Nature Downloader PDF success statuses, and verify that a manually downloaded file can enter through repeated `--pdf <path>` arguments.
-- `.codex-plugin/plugin.json`, root `README.md`, `THIRD_PARTY_NOTICES.md`, `scripts/test.sh`, and `scripts/validate_release.py`: describe, test, attribute, and validate the plugin integration. Release validation also pins the byte-for-byte upstream workflow reference.
-- `skills/finder/manifest.yaml`, `skills/finder/scripts/finder.py`, and Finder tests: integrate the plugin-level Finder contract. Finder's independent v0.4.2 journal-scope and source-policy changes are not part of, and do not modify, the Nature Downloader adaptation.
-- `docs/upstream-capability-audit.md`: record a non-implementing Citation/Finder/Reader capability audit and follow-up order.
-- Remove the previous Downloader implementation, references, fixtures, tests, and v0.3.2 Downloader eval pack. No compatibility or migration layer is retained.
-
-`web-access-main` is an external runtime dependency of the upstream Nature Downloader. It is not present in the upstream `nature-downloader` subdirectory and is not vendored by this plugin. Its repository, version, license, and installation commands remain unspecified until an authoritative source is confirmed. Real Chrome validation requires installing and starting it according to its own documentation; its absence does not fail offline development acceptance.
-
-No second backend, legacy Downloader workspace compatibility, acquisition ledger, manual queue, or additional PDF verification layer is retained.
+All files not listed above remain byte-for-byte identical to the pinned upstream subdirectory, including the retained MIT `LICENSE`.
 
 ## Sync Method
 
-1. Fetch the desired `nature-skills` commit and compare `skills/nature-downloader` with this directory.
-2. Replace upstream-owned files from that subdirectory without normalizing whitespace or line endings, and retain its MIT `LICENSE` unchanged.
-3. Copy upstream `SKILL.md` unchanged to `references/upstream-workflow.md`, verify its pinned hash, and then reapply only the local files and focused hooks listed above. Keep the IEEE hook small and continue using upstream CDP and PDF helpers.
-4. Review upstream status-code and CLI changes before updating `finder_adapter.py` or Reader's accepted success statuses.
-5. Compare every file against the pinned subdirectory and confirm that the exhaustive difference list above still matches.
-6. Run the upstream Node/Python tests, adapter tests, Reader tests, syntax checks, and plugin release validation.
-7. Update the pinned commit and local-change list in this file only after the sync passes.
+1. Fetch the desired upstream commit and compare its `skills/nature-downloader` tree with this directory.
+2. Preserve the MIT license and review every upstream change before copying bytes.
+3. Reapply every local difference listed above. Never restore organization presets or automatic challenge interaction.
+4. Reconfirm the external CDP provenance independently; do not remove the experimental gate unless repository, commit, license, install procedure, and real-browser acceptance are all verified.
+5. Run all Node and Python Downloader tests, syntax checks, privacy scans, and plugin release validation.
+6. Update the pinned commit and this exhaustive difference list only after the sync passes.

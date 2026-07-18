@@ -1,5 +1,8 @@
 # Workflow
 
+> Modified from the pinned `nature-citation` source by Lithium Battery Research
+> Maintainers. Changes add the plugin's journal-scope workflow.
+
 1. Split input at paragraphs and sentence boundaries; retain stable IDs.
 2. Reduce each segment to its entity, relationship, outcome, context, and boundary.
 3. Build a precise English concept query and one broader fallback query.

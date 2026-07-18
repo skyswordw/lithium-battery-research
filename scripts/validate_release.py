@@ -15,14 +15,23 @@ ROOT = Path(__file__).resolve().parents[1]
 PLUGIN = ROOT / "plugins" / "lithium-battery-research"
 EXPECTED_SKILLS = {"finder", "citation", "downloader", "reader", "tracker"}
 EXPECTED_VERSION = "0.4.6"
-UPSTREAM_DOWNLOADER_WORKFLOW_SHA256 = "130da3fa15ba45fc1524d659af1fd84e89aa2b5132d3aff15a86cc86c283d12e"
+DOWNLOADER_SAFE_WORKFLOW_SHA256 = "91b01ea99289ceb46ea3716e70c53a547ce68daeed152c779e73bf2ec99cecb6"
 UPSTREAM_READER_COMMIT = "3f03388dc4c183ec0acc92176fcbf3f9b504041e"
 UPSTREAM_READER_HASH_MANIFEST_SHA256 = "fadd4f779d548c0503f0671d0c9671b5b9f2ec6f100fcf379691c0161db60e28"
 FORBIDDEN = {
     "private key": re.compile(r"-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----"),
     "credential URL": re.compile(r"https?://[^/@\s]+:[^/@\s]+@"),
     "client wording": re.compile(r"(?:课题组|客户|老师|faculty\.cqu|frp-dog)", re.I),
+    "client institution": re.compile(r"(?:重庆大学|\bCQU\b|cas\.cqu\.edu\.cn)", re.I),
 }
+
+CITATION_MODIFIED_FILES = (
+    "SKILL.md",
+    "references/script-usage.md",
+    "scripts/citation.py",
+    "static/core/principles.md",
+    "static/core/workflow.md",
+)
 
 
 def fail(message: str) -> None:
@@ -81,8 +90,8 @@ def validate_plugin() -> None:
     if not upstream_workflow.is_file():
         fail("Downloader is missing the pinned upstream workflow reference")
     workflow_hash = hashlib.sha256(upstream_workflow.read_bytes()).hexdigest()
-    if workflow_hash != UPSTREAM_DOWNLOADER_WORKFLOW_SHA256:
-        fail("Downloader upstream workflow reference differs from the pinned Nature Skill")
+    if workflow_hash != DOWNLOADER_SAFE_WORKFLOW_SHA256:
+        fail("Downloader safe workflow reference differs from the reviewed release candidate")
     if "references/upstream-workflow.md" not in downloader_manifest:
         fail("Downloader manifest does not route operational tasks to the upstream workflow")
     handoff_policy = downloader / "scripts" / "lib" / "handoff-policy.mjs"
@@ -90,6 +99,19 @@ def validate_plugin() -> None:
         fail("Downloader is missing the strict-publisher handoff policy")
     if "scripts/lib/handoff-policy.mjs" not in downloader_manifest:
         fail("Downloader manifest does not route strict publishers to the handoff policy")
+    if (downloader / "data" / "schools.yaml").exists():
+        fail("Downloader must not distribute institution login presets")
+    if (downloader / "scripts" / "lib" / "anti-bot.mjs").exists():
+        fail("Downloader must not distribute automatic challenge interaction")
+    downloader_skill = (downloader / "SKILL.md").read_text(encoding="utf-8")
+    if "--experimental-cdp" not in downloader_skill:
+        fail("Downloader must disclose and gate the unpinned CDP runtime")
+
+    citation = PLUGIN / "skills" / "citation"
+    for relative in CITATION_MODIFIED_FILES:
+        text = (citation / relative).read_text(encoding="utf-8")
+        if "Modified from the pinned" not in text:
+            fail(f"Citation derivative is missing a modification notice: {relative}")
 
     for skill_name in ("reader", "tracker"):
         skill_manifest = (PLUGIN / "skills" / skill_name / "manifest.yaml").read_text(encoding="utf-8")
