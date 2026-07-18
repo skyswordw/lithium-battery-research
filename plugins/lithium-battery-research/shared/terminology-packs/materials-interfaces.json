@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "materials-interfaces",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "anode",
+      "aliases": ["anode", "negative electrode", "负极"],
+      "hierarchy": {"broader": ["electrode"], "narrower": ["graphite-anode", "silicon-anode", "lithium-metal-anode"]},
+      "ambiguity_notes": ["Electrode polarity naming can change between charge and discharge conventions."]
+    },
+    {
+      "id": "cathode",
+      "aliases": ["cathode", "positive electrode", "正极"],
+      "hierarchy": {"broader": ["electrode"], "narrower": ["lfp-cathode", "nickel-rich-cathode"]},
+      "ambiguity_notes": ["Electrode polarity naming can change between charge and discharge conventions."]
+    },
+    {
+      "id": "silicon-anode",
+      "aliases": ["silicon anode", "silicon-based anode", "Si anode", "硅负极", "硅基负极"],
+      "hierarchy": {"broader": ["anode"], "narrower": ["silicon-carbon-anode"]},
+      "ambiguity_notes": ["Silicon content can range from an additive to the dominant active material."]
+    },
+    {
+      "id": "electrolyte",
+      "aliases": ["electrolyte", "battery electrolyte", "电解液", "电解质"],
+      "hierarchy": {"broader": ["battery-material"], "narrower": ["liquid-electrolyte", "solid-electrolyte"]},
+      "ambiguity_notes": ["Electrolyte can refer to a liquid formulation or a solid ionic conductor."]
+    },
+    {
+      "id": "solid-electrolyte",
+      "aliases": ["solid electrolyte", "solid-state electrolyte", "固态电解质"],
+      "hierarchy": {"broader": ["electrolyte"], "narrower": ["sulfide-electrolyte", "oxide-electrolyte", "polymer-electrolyte"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "sei",
+      "aliases": ["solid electrolyte interphase", "SEI", "固体电解质界面膜", "固态电解质界面膜"],
+      "hierarchy": {"broader": ["electrode-electrolyte-interface"], "narrower": []},
+      "ambiguity_notes": ["SEI can denote the interphase itself, its composition, or a model representation."]
+    },
+    {
+      "id": "cei",
+      "aliases": ["cathode electrolyte interphase", "CEI", "正极电解质界面膜"],
+      "hierarchy": {"broader": ["electrode-electrolyte-interface"], "narrower": []},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "interface-engineering",
+      "aliases": ["interface engineering", "interfacial modification", "界面工程", "界面改性"],
+      "hierarchy": {"broader": ["materials-intervention"], "narrower": ["coating", "artificial-interphase"]},
+      "ambiguity_notes": ["Interface engineering covers chemically and mechanically distinct interventions."]
+    },
+    {
+      "id": "initial-coulombic-efficiency",
+      "aliases": ["initial coulombic efficiency", "first-cycle coulombic efficiency", "ICE", "首次库仑效率", "首圈库仑效率"],
+      "hierarchy": {"broader": ["electrochemical-performance"], "narrower": []},
+      "ambiguity_notes": ["Initial coulombic efficiency depends on formation conditions and the stated charge-discharge convention."]
+    }
+  ]
+}

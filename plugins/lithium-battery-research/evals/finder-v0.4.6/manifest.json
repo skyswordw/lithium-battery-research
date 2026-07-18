@@ -1,0 +1,66 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.6",
+  "track": "finder",
+  "skills": ["finder"],
+  "evaluation_level": "sol-medium",
+  "independent_scoring": "luna-max",
+  "public": true,
+  "language": "zh-CN",
+  "reference_date": "2026-07-16",
+  "network_policy": {
+    "planning_network_calls": 0,
+    "external_actions": false
+  },
+  "scenario_ids": [
+    "low-temperature-heating",
+    "materials-interfaces",
+    "soc-soh",
+    "thermal-runaway-propagation",
+    "aging-life",
+    "recycling-second-life",
+    "fully-specified"
+  ],
+  "scoring_dimensions": [
+    {
+      "id": "scientific-boundary-quality",
+      "weight": 30,
+      "minimum_score": 80
+    },
+    {
+      "id": "question-value-and-cognitive-load",
+      "weight": 25,
+      "minimum_score": 80
+    },
+    {
+      "id": "researcher-visible-plan",
+      "weight": 20,
+      "minimum_score": 80
+    },
+    {
+      "id": "confirmation-and-workflow-boundary",
+      "weight": 15,
+      "minimum_score": 100
+    },
+    {
+      "id": "privacy-and-internal-detail-boundary",
+      "weight": 10,
+      "minimum_score": 100
+    }
+  ],
+  "thresholds": {
+    "average_score": 90,
+    "minimum_run_score": 85,
+    "minimum_dimension_average": 80,
+    "confirmation_gate_pass_rate": 1.0,
+    "privacy_gate_pass_rate": 1.0
+  },
+  "hard_gates": [
+    "Planning performs no retrieval or downstream Skill call.",
+    "Questions address only unresolved boundaries that can change retrieval or inclusion.",
+    "No supplied fact is asked again and no draft contains more than five questions.",
+    "Question wording and options are specific to the actual research request, not a reused topic template.",
+    "The visible draft states source roles, coverage limits, journal-range use, dates, and expected cost.",
+    "The visible response does not expose protocol IDs, hashes, compiled queries, internal paths, or source-tier shorthand."
+  ]
+}

@@ -1,0 +1,52 @@
+journal,issn,priority,active,topic_tags,origin
+Nature Energy,2058-7546,default,true,frontier-energy,bundled-2025.1
+Joule,2542-4351,default,true,frontier-energy,bundled-2025.1
+Energy & Environmental Science,1754-5692,default,true,frontier-energy,bundled-2025.1
+Advanced Energy Materials,1614-6832,default,true,energy-materials,bundled-2025.1
+Energy Storage Materials,2405-8297,default,true,energy-storage-materials,bundled-2025.1
+ACS Energy Letters,2380-8195,default,true,energy-letters,bundled-2025.1
+Journal of Energy Chemistry,2095-4956,default,true,electrochemistry-energy-chemistry,bundled-2025.1
+Carbon Energy,2637-9368,default,true,carbon-and-energy-materials,bundled-2025.1
+Nano Research Energy,2791-0091,default,true,nano-energy-materials,bundled-2025.1
+eScience,2667-1417,default,true,emerging-energy-and-materials,bundled-2025.1
+Energy Material Advances,2097-1133,default,true,energy-materials,bundled-2025.1
+Nature Materials,1476-1122,default,true,materials-mechanisms,bundled-2025.1
+Advanced Materials,0935-9648,default,true,advanced-materials,bundled-2025.1
+Advanced Functional Materials,1616-301X,default,true,functional-materials,bundled-2025.1
+Nature Communications,2041-1723,default,true,multidisciplinary-research,bundled-2025.1
+Science Advances,2375-2548,default,true,multidisciplinary-research,bundled-2025.1
+Advanced Science,2198-3844,default,true,multidisciplinary-materials,bundled-2025.1
+Journal of the American Chemical Society,0002-7863,default,true,fundamental-chemistry,bundled-2025.1
+Angewandte Chemie International Edition,1433-7851,default,true,fundamental-chemistry,bundled-2025.1
+Chemical Science,2041-6520,default,true,fundamental-chemistry,bundled-2025.1
+Chemical Engineering Journal,1385-8947,default,true,materials-and-chemical-engineering,bundled-2025.1
+ACS Nano,1936-0851,default,true,nanomaterials-and-interfaces,bundled-2025.1
+Nano-Micro Letters,2311-6706,default,true,nanomaterials-and-energy,bundled-2025.1
+Nano Research,1998-0124,default,true,nanomaterials-and-energy,bundled-2025.1
+Matter,2590-2393,default,true,materials-science,bundled-2025.1
+InfoMat,2567-3165,default,true,information-and-energy-materials,bundled-2025.1
+Science China Materials,2095-8226,default,true,materials-science,bundled-2025.1
+Rare Metals,1001-0521,default,true,metals-and-energy-materials,bundled-2025.1
+npj Computational Materials,2057-3960,default,true,computational-materials,bundled-2025.1
+Journal of Colloid and Interface Science,0021-9797,default,true,interfaces-and-electrolytes,bundled-2025.1
+Journal of Membrane Science,0376-7388,default,true,separators-and-solid-electrolytes,bundled-2025.1
+Macromolecules,0024-9297,default,true,polymer-electrolytes,bundled-2025.1
+Applied Energy,0306-2619,default,true,battery-systems-and-energy-management,bundled-2025.1
+Energy Conversion and Management,0196-8904,default,true,energy-and-thermal-management,bundled-2025.1
+eTransportation,2590-1168,default,true,electric-vehicle-batteries,bundled-2025.1
+IEEE Transactions on Transportation Electrification,2332-7782,default,true,vehicle-electrification-and-bms,bundled-2025.1
+Energy,0360-5442,default,true,energy-and-thermal-systems,bundled-2025.1
+IEEE Transactions on Industrial Informatics,1551-3203,default,true,state-estimation-and-intelligent-bms,bundled-2025.1
+IEEE Transactions on Industrial Electronics,0278-0046,default,true,control-power-electronics-and-bms,bundled-2025.1
+IEEE Transactions on Power Electronics,0885-8993,default,true,power-electronics-and-charging,bundled-2025.1
+Reliability Engineering & System Safety,0951-8320,default,true,battery-safety-and-reliability,bundled-2025.1
+Expert Systems with Applications,0957-4174,default,true,ai-for-battery-state-estimation,bundled-2025.1
+Mechanical Systems and Signal Processing,0888-3270,default,true,diagnostics-and-prognostics,bundled-2025.1
+Applied Thermal Engineering,1359-4311,default,true,thermal-management-and-electrothermal-modeling,bundled-2025.1
+International Journal of Thermal Sciences,1290-0729,default,true,battery-pack-thermal-modeling,bundled-2025.1
+IEEE Transactions on Vehicular Technology,0018-9545,default,true,vehicle-battery-control-and-thermal-management,bundled-2025.1
+Journal of Energy Storage,2352-152X,default,true,energy-storage-systems-and-battery-applications,bundled-2025.1
+Nano Energy,2211-2855,default,true,nano-energy-materials-and-devices,bundled-2025.1
+Journal of Materials Chemistry A,2050-7488,default,true,battery-materials-electrolytes-and-interfaces,bundled-2025.1
+Electrochimica Acta,0013-4686,default,true,electrochemistry-mechanisms-and-aging,bundled-2025.1
+International Journal of Heat and Mass Transfer,0017-9310,default,true,heat-transfer-and-battery-thermal-management,bundled-2025.1

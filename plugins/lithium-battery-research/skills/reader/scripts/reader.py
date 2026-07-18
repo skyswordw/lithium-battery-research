@@ -13,6 +13,13 @@ from pathlib import Path
 from typing import Any, Iterable
 
 
+SHARED_DIR = Path(__file__).resolve().parents[3] / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+from workflow_consent import ConsentError, validate_consent
+
+
 DIMENSIONS = (
     "problem",
     "representation",
@@ -34,6 +41,26 @@ DIMENSION_LABELS = {
     "evidence": "Evidence",
     "delta": "Delta",
     "limitation": "Limitation",
+}
+READING_TASKS = {"structured", "bilingual", "combined", "comparison"}
+SOURCE_FORMATS = {"pdf-text", "scanned-pdf", "html", "doi-arxiv", "pasted-text"}
+DOMAIN_FIELDS = (
+    "battery_context",
+    "system_context",
+    "test_conditions",
+    "intervention",
+    "model_validation",
+    "outcomes",
+    "evidence_maturity",
+)
+DOMAIN_LABELS = {
+    "battery_context": "电芯背景",
+    "system_context": "系统背景",
+    "test_conditions": "测试条件",
+    "intervention": "干预或加热方案",
+    "model_validation": "模型验证",
+    "outcomes": "结果指标",
+    "evidence_maturity": "证据成熟度",
 }
 QUEUE_FIELDS = (
     "paper_id",
@@ -76,6 +103,19 @@ SUPPORT_LABELS = {"direct", "inferred", "contradictory"}
 CONFIDENCE_LABELS = {"high", "medium", "low"}
 LOCATOR_FIELDS = ("section", "page", "figure", "table", "supplement")
 INCLUDE_DECISIONS = {"include", "included", "accept", "accepted"}
+NATURE_DOWNLOADER_PDF_STATUSES = {
+    "downloaded",
+    "downloaded_with_si",
+    "open_access_downloaded",
+}
+DOMAIN_STATUSES = {"reported", "derived", "not-reported", "not-applicable"}
+COMPARABILITY_VALUES = {
+    "comparable",
+    "partially-comparable",
+    "not-comparable",
+    "insufficient-reporting",
+}
+SOURCE_ID_PATTERN = re.compile(r"^[SCFT][0-9]{3,}$")
 
 
 class ReaderError(Exception):
@@ -153,11 +193,34 @@ def write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def record_template(item: dict[str, str]) -> dict[str, Any]:
+def unresolved_domain_value() -> dict[str, Any]:
+    return {
+        "value": "",
+        "unit": "",
+        "status": "not-reported",
+        "source_ids": [],
+    }
+
+
+def empty_source_map() -> dict[str, Any]:
+    return {
+        "blocks": [],
+        "pages": [],
+        "figures": [],
+        "tables": [],
+        "glossary": [],
+    }
+
+
+def record_template(
+    item: dict[str, str], reading_task: str = "structured", source_format: str = "pdf-text"
+) -> dict[str, Any]:
     status = "pending" if item["pdf_status"] == "available" else "blocked"
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "paper_id": item["paper_id"],
+        "reading_task": reading_task,
+        "source_format": source_format,
         "metadata": {
             "title": item["title"],
             "doi": item["doi"],
@@ -168,14 +231,37 @@ def record_template(item: dict[str, str]) -> dict[str, Any]:
         "pdf_status": item["pdf_status"],
         "reading_status": status,
         "coverage": {"pages_read": [], "sections_read": [], "notes": ""},
+        "source_map": empty_source_map(),
         "dimensions": {
             name: {"summary": "", "claims": [], "unknowns": []} for name in DIMENSIONS
         },
+        **{name: [unresolved_domain_value()] for name in DOMAIN_FIELDS},
     }
 
 
-def finder_items(ledger: Path, finder_dir: Path) -> list[dict[str, str]]:
+def read_download_mapping(path: Path) -> dict[str, dict[str, str]]:
+    rows = read_csv(path)
+    required = {"record_id", "doi", "file_path", "status"}
+    if rows:
+        missing = sorted(required - set(rows[0]))
+        if missing:
+            raise ReaderError("full-text file map is missing fields: " + ", ".join(missing))
+    mapping: dict[str, dict[str, str]] = {}
+    for row in rows:
+        record_id = clean(row.get("record_id"))
+        if not record_id or record_id in mapping:
+            raise ReaderError("full-text file map has a missing or duplicate record_id")
+        mapping[record_id] = row
+    return mapping
+
+
+def finder_items(
+    ledger: Path,
+    finder_dir: Path,
+    download_mapping: Path | None = None,
+) -> list[dict[str, str]]:
     items: list[dict[str, str]] = []
+    mapping = read_download_mapping(download_mapping) if download_mapping else None
     for row in read_csv(ledger):
         ledger_version = clean(row.get("schema_version"))
         if ledger_version and ledger_version != "2.0":
@@ -183,7 +269,20 @@ def finder_items(ledger: Path, finder_dir: Path) -> list[dict[str, str]]:
         decision = clean(row.get("decision")).lower()
         if decision not in INCLUDE_DECISIONS:
             continue
-        _, pdf_status, pdf_ref = resolve_pdf(row.get("fulltext_path", ""), finder_dir)
+        if mapping is not None:
+            record_id = clean(row.get("record_id"))
+            downloaded = mapping.get(record_id)
+            if (
+                downloaded is None
+                or clean(downloaded.get("status")).casefold() not in NATURE_DOWNLOADER_PDF_STATUSES
+                or not clean(downloaded.get("file_path"))
+            ):
+                continue
+            _, pdf_status, pdf_ref = resolve_pdf(
+                downloaded["file_path"], download_mapping.parent
+            )
+        else:
+            _, pdf_status, pdf_ref = resolve_pdf(row.get("fulltext_path", ""), finder_dir)
         title = clean(row.get("title")) or "Untitled paper"
         doi = normalize_doi(row.get("doi", ""))
         paper_id = stable_paper_id(doi, title, pdf_ref)
@@ -239,43 +338,67 @@ def prepare(args: argparse.Namespace) -> int:
     output = Path(args.output_dir).expanduser().resolve()
     finder_dir = Path(args.finder_dir).expanduser().resolve() if args.finder_dir else None
     ledger = Path(args.ledger).expanduser().resolve() if args.ledger else None
+    download_mapping = (
+        Path(args.download_mapping).expanduser().resolve() if args.download_mapping else None
+    )
     if finder_dir is not None and ledger is None:
         ledger = finder_dir / "02-paper-ledger.csv"
+    inferred_finder_dir = finder_dir
+    if inferred_finder_dir is None and ledger is not None and (ledger.parent / "search-protocol.json").is_file():
+        inferred_finder_dir = ledger.parent
+    if inferred_finder_dir is not None:
+        consent_path = Path(args.workflow_consent).expanduser().resolve() if args.workflow_consent else None
+        try:
+            validate_consent(inferred_finder_dir, "reader", consent_path)
+        except ConsentError as exc:
+            raise ReaderError(f"Finder handoff is not authorized for Reader: {exc}") from exc
     if ledger is None and not args.pdf:
         raise ReaderError("provide --finder-dir, --ledger, or at least one --pdf")
+    if download_mapping is not None and ledger is None:
+        raise ReaderError("--download-mapping requires a Finder ledger")
     if output.exists() and any((output / name).exists() for name in REQUIRED_OUTPUTS) and not args.force:
         raise ReaderError(f"reader workspace already exists: {output}; use --force to refresh templates")
 
     items: list[dict[str, str]] = []
     if ledger is not None:
         base = finder_dir or ledger.parent
-        items.extend(finder_items(ledger, base))
+        items.extend(finder_items(ledger, base, download_mapping))
     items.extend(standalone_item(Path(value)) for value in args.pdf)
     items = deduplicate_items(items)
     if not items:
-        raise ReaderError("no included Finder records or supplied PDFs were found")
+        raise ReaderError("no included Finder records with successful PDFs or supplied PDFs were found")
 
     (output / "records").mkdir(parents=True, exist_ok=True)
     (output / "papers").mkdir(parents=True, exist_ok=True)
+    (output / "assets").mkdir(parents=True, exist_ok=True)
     for item in items:
         record_path = output / item["record_path"]
         if not record_path.exists() or args.force:
-            write_json(record_path, record_template(item))
+            write_json(record_path, record_template(item, args.task, args.source_format))
     write_csv(output / "01-reading-queue.csv", QUEUE_FIELDS, items)
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, [])
     source_line = display_path(ledger) if ledger is not None else "user-supplied PDFs"
+    if download_mapping is not None:
+        source_line += f"; full-text file map: {display_path(download_mapping)}"
+    handoff_line = "verified" if inferred_finder_dir is not None else "not applicable"
     available = sum(item["pdf_status"] == "available" for item in items)
     output.joinpath("00-reader-intake.md").write_text(
         "# Reader Intake\n\n"
         f"- Source: `{source_line}`\n"
         f"- Papers queued: {len(items)}\n"
         f"- Valid PDFs available: {available}\n"
+        f"- Finder handoff: {handoff_line}\n"
+        f"- Reading task: `{args.task}`\n"
+        f"- Source format: `{args.source_format}`\n"
         "- Framework: Problem -> Representation -> Input/Output -> Objective -> "
         "Computation -> Data -> Evidence -> Delta -> Limitation\n"
         "- Evidence rule: metadata is bibliographic context, not scientific support.\n",
         encoding="utf-8",
     )
-    write_json(output / "synthesis.json", {"schema_version": "1.0", "scope": "", "comparisons": [], "gaps": []})
+    write_json(
+        output / "synthesis.json",
+        {"schema_version": "1.1", "scope": "", "comparisons": [], "gaps": []},
+    )
     render_workspace(output, allow_invalid=True)
     print(f"prepared {len(items)} paper record(s) in {output}")
     return 0
@@ -306,11 +429,145 @@ def locator_text(locator: Any) -> str:
     )
 
 
+def source_map_ids(source_map: Any) -> set[str]:
+    if not isinstance(source_map, dict):
+        return set()
+    result: set[str] = set()
+    for collection in ("blocks", "figures", "tables"):
+        values = source_map.get(collection, [])
+        if isinstance(values, list):
+            result.update(
+                clean(item.get("id"))
+                for item in values
+                if isinstance(item, dict) and clean(item.get("id"))
+            )
+    return result
+
+
+def validate_source_map(paper_id: str, source_map: Any) -> list[str]:
+    prefix = f"{paper_id}/source_map"
+    if not isinstance(source_map, dict):
+        return [f"{prefix}: source_map must be an object"]
+    errors: list[str] = []
+    ids: list[str] = []
+    block_orders: list[int] = []
+    for collection, expected_prefix in (("blocks", None), ("figures", "F"), ("tables", "T")):
+        values = source_map.get(collection)
+        if not isinstance(values, list):
+            errors.append(f"{prefix}: {collection} must be a list")
+            continue
+        for index, item in enumerate(values, start=1):
+            item_prefix = f"{prefix}/{collection}-{index}"
+            if not isinstance(item, dict):
+                errors.append(f"{item_prefix}: entry must be an object")
+                continue
+            source_id = clean(item.get("id"))
+            if not SOURCE_ID_PATTERN.fullmatch(source_id):
+                errors.append(f"{item_prefix}: id must be a stable S/C/F/T block ID")
+            elif expected_prefix and not source_id.startswith(expected_prefix):
+                errors.append(f"{item_prefix}: id must start with {expected_prefix}")
+            ids.append(source_id)
+            if collection == "blocks":
+                if source_id.startswith(("F", "T")):
+                    errors.append(f"{item_prefix}: F/T entries belong in figures/tables")
+                confidence = clean(item.get("confidence"))
+                if confidence and confidence not in CONFIDENCE_LABELS:
+                    errors.append(f"{item_prefix}: invalid confidence {confidence!r}")
+                order = item.get("order")
+                if not isinstance(order, int) or order < 1:
+                    errors.append(f"{item_prefix}: order must be a positive integer")
+                else:
+                    block_orders.append(order)
+            for field in ("refs",):
+                refs = item.get(field, [])
+                if not isinstance(refs, list):
+                    errors.append(f"{item_prefix}: {field} must be a list")
+            for field in ("insert_after", "caption_id", "placed_after"):
+                ref = clean(item.get(field))
+                if ref and not SOURCE_ID_PATTERN.fullmatch(ref):
+                    errors.append(f"{item_prefix}: {field} must be an S/C/F/T block ID")
+    known_ids = {source_id for source_id in ids if source_id}
+    if len(known_ids) != len([source_id for source_id in ids if source_id]):
+        errors.append(f"{prefix}: block IDs must be unique")
+    if len(set(block_orders)) != len(block_orders):
+        errors.append(f"{prefix}: block reading-order values must be unique")
+    for collection in ("blocks", "figures", "tables"):
+        for item in source_map.get(collection, []) if isinstance(source_map.get(collection), list) else []:
+            if not isinstance(item, dict):
+                continue
+            refs = item.get("refs", [])
+            refs = refs if isinstance(refs, list) else []
+            for ref in [*refs, item.get("insert_after"), item.get("caption_id"), item.get("placed_after")]:
+                value = clean(ref)
+                if value and value not in known_ids:
+                    errors.append(f"{prefix}: {clean(item.get('id'))} references unknown source ID {value}")
+    pages = source_map.get("pages")
+    if not isinstance(pages, list):
+        errors.append(f"{prefix}: pages must be a list")
+    else:
+        for index, page in enumerate(pages, start=1):
+            if not isinstance(page, dict) or not isinstance(page.get("block_ids"), list):
+                errors.append(f"{prefix}/page-{index}: page must contain block_ids list")
+                continue
+            for ref in page["block_ids"]:
+                if clean(ref) not in known_ids:
+                    errors.append(f"{prefix}/page-{index}: unknown source ID {clean(ref)}")
+    glossary = source_map.get("glossary")
+    if not isinstance(glossary, list):
+        errors.append(f"{prefix}: glossary must be a list")
+    return errors
+
+
+def validate_domain_fields(record: dict[str, Any], source_ids: set[str]) -> list[str]:
+    paper_id = clean(record.get("paper_id")) or "<missing-paper-id>"
+    errors: list[str] = []
+    for field in DOMAIN_FIELDS:
+        values = record.get(field)
+        if not isinstance(values, list):
+            errors.append(f"{paper_id}/{field}: must be a list of domain values")
+            continue
+        for index, item in enumerate(values, start=1):
+            prefix = f"{paper_id}/{field}-{index}"
+            if not isinstance(item, dict):
+                errors.append(f"{prefix}: domain value must be an object")
+                continue
+            missing_keys = {"value", "unit", "status", "source_ids"} - set(item)
+            if missing_keys:
+                errors.append(f"{prefix}: missing fields {sorted(missing_keys)}")
+            status = clean(item.get("status"))
+            if status not in DOMAIN_STATUSES:
+                errors.append(f"{prefix}: invalid status {status!r}")
+            if status in {"reported", "derived"} and not clean(item.get("value")):
+                errors.append(f"{prefix}: {status} value is required")
+            if status == "derived" and not clean(item.get("formula")):
+                errors.append(f"{prefix}: derived values require formula")
+            refs = item.get("source_ids")
+            if not isinstance(refs, list):
+                errors.append(f"{prefix}: source_ids must be a list")
+                continue
+            if status in {"reported", "derived"} and not refs:
+                errors.append(f"{prefix}: {status} values require source_ids")
+            for ref in refs:
+                if clean(ref) not in source_ids:
+                    errors.append(f"{prefix}: unknown source ID {clean(ref)}")
+    return errors
+
+
 def validate_record(record: dict[str, Any], complete_required: bool) -> list[str]:
     errors: list[str] = []
     paper_id = clean(record.get("paper_id")) or "<missing-paper-id>"
-    if record.get("schema_version") != "1.0":
-        errors.append(f"{paper_id}: schema_version must be 1.0")
+    schema_version = clean(record.get("schema_version"))
+    if schema_version not in {"1.0", "1.1"}:
+        errors.append(f"{paper_id}: schema_version must be 1.0 or 1.1")
+    if schema_version == "1.1":
+        reading_task = clean(record.get("reading_task"))
+        source_format = clean(record.get("source_format"))
+        if reading_task not in READING_TASKS:
+            errors.append(f"{paper_id}: invalid reading_task {reading_task!r}")
+        if source_format not in SOURCE_FORMATS:
+            errors.append(f"{paper_id}: invalid source_format {source_format!r}")
+        errors.extend(validate_source_map(paper_id, record.get("source_map")))
+        errors.extend(validate_domain_fields(record, source_map_ids(record.get("source_map"))))
     status = clean(record.get("reading_status"))
     if status not in READING_STATUSES:
         errors.append(f"{paper_id}: invalid reading_status {status!r}")
@@ -376,10 +633,19 @@ def validate_record(record: dict[str, Any], complete_required: bool) -> list[str
                 errors.append(f"{prefix}: inferred support cannot have high confidence")
             locator = claim.get("locator")
             location = locator_text(locator)
-            if not location:
-                errors.append(f"{prefix}: at least one source locator is required")
+            claim_source_ids = claim.get("source_ids", [])
+            if not isinstance(claim_source_ids, list):
+                errors.append(f"{prefix}: source_ids must be a list")
+                claim_source_ids = []
+            known_source_ids = source_map_ids(record.get("source_map"))
+            for source_id in claim_source_ids:
+                if clean(source_id) not in known_source_ids:
+                    errors.append(f"{prefix}: unknown source ID {clean(source_id)}")
+            if not location and not claim_source_ids:
+                errors.append(f"{prefix}: at least one source locator is required (or a source_id)")
             if scope == "abstract" and "abstract" not in clean((locator or {}).get("section")).lower():
-                errors.append(f"{prefix}: abstract evidence must use an Abstract section locator")
+                if not claim_source_ids:
+                    errors.append(f"{prefix}: abstract evidence must use an Abstract section locator")
     return errors
 
 
@@ -393,6 +659,7 @@ def collect_claims(records: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
                 if isinstance(claim, dict) and clean(claim.get("claim_id")):
                     enriched = dict(claim)
                     enriched["paper_id"] = paper_id
+                    enriched["paper_title"] = clean(record.get("metadata", {}).get("title"))
                     enriched["dimension"] = dimension
                     claims[clean(claim["claim_id"])] = enriched
     return claims
@@ -408,8 +675,9 @@ def load_synthesis(output: Path) -> dict[str, Any]:
 
 def validate_synthesis(payload: dict[str, Any], claim_ids: set[str]) -> list[str]:
     errors: list[str] = []
-    if payload.get("schema_version") != "1.0":
-        errors.append("synthesis: schema_version must be 1.0")
+    schema_version = clean(payload.get("schema_version"))
+    if schema_version not in {"1.0", "1.1"}:
+        errors.append("synthesis: schema_version must be 1.0 or 1.1")
     comparisons = payload.get("comparisons")
     if not isinstance(comparisons, list):
         return errors + ["synthesis: comparisons must be a list"]
@@ -437,68 +705,301 @@ def validate_synthesis(payload: dict[str, Any], claim_ids: set[str]) -> list[str
                 errors.append(f"{prefix}: unknown claim ID {ref}")
         if clean(comparison.get("confidence")) not in CONFIDENCE_LABELS:
             errors.append(f"{prefix}: confidence must be high, medium, or low")
+        if schema_version == "1.1":
+            comparability = clean(comparison.get("comparability"))
+            if comparability not in COMPARABILITY_VALUES:
+                errors.append(
+                    f"{prefix}: comparability must be one of {sorted(COMPARABILITY_VALUES)}"
+                )
+            incompatible = comparison.get("incompatible_conditions", [])
+            if not isinstance(incompatible, list) or any(not clean(value) for value in incompatible):
+                errors.append(f"{prefix}: incompatible_conditions must be a list of non-empty strings")
+                incompatible = []
+            ranking = comparison.get("ranking", [])
+            if not isinstance(ranking, list) or any(not clean(value) for value in ranking):
+                errors.append(f"{prefix}: ranking must be a list of non-empty strings")
+                ranking = []
+            if ranking and (comparability != "comparable" or incompatible):
+                errors.append(f"{prefix}: incompatible or non-comparable conditions must not be ranked")
     return errors
+
+
+def dimension_block(record: dict[str, Any], name: str) -> dict[str, Any]:
+    block = record.get("dimensions", {}).get(name, {})
+    return block if isinstance(block, dict) else {}
+
+
+def dimension_summary(record: dict[str, Any], name: str) -> str:
+    return clean(dimension_block(record, name).get("summary"))
+
+
+def domain_value_text(item: dict[str, Any]) -> str:
+    status = clean(item.get("status"))
+    if status in {"not-reported", "not-applicable"}:
+        return {"not-reported": "未报告", "not-applicable": "不适用"}[status]
+    value = clean(item.get("value"))
+    unit = clean(item.get("unit"))
+    rendered = " ".join(part for part in (value, unit) if part)
+    if status == "derived":
+        rendered += f"（派生值：{clean(item.get('formula')) or '缺少公式'}）"
+    return rendered or "待确认"
+
+
+def render_domain_groups(record: dict[str, Any], fields: Iterable[str]) -> list[str]:
+    lines: list[str] = []
+    for field in fields:
+        values = record.get(field, [])
+        if not isinstance(values, list) or not values:
+            lines.append(f"- {DOMAIN_LABELS[field]}：待确认")
+            continue
+        for item in values:
+            if isinstance(item, dict):
+                lines.append(f"- {DOMAIN_LABELS[field]}：{domain_value_text(item)}")
+    return lines
+
+
+def claim_source_locations(record: dict[str, Any]) -> list[str]:
+    locations: list[str] = []
+    for dimension in DIMENSIONS:
+        for claim in dimension_block(record, dimension).get("claims", []):
+            if not isinstance(claim, dict):
+                continue
+            refs = claim.get("source_ids", [])
+            if isinstance(refs, list) and refs:
+                locations.extend(clean(ref) for ref in refs if clean(ref))
+            else:
+                locator = locator_text(claim.get("locator"))
+                if locator:
+                    locations.append(locator)
+    for field in DOMAIN_FIELDS:
+        values = record.get(field, [])
+        for item in values if isinstance(values, list) else []:
+            if isinstance(item, dict) and isinstance(item.get("source_ids"), list):
+                locations.extend(clean(ref) for ref in item["source_ids"] if clean(ref))
+    return list(dict.fromkeys(locations))
+
+
+def missing_items(record: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    for dimension in DIMENSIONS:
+        unknowns = dimension_block(record, dimension).get("unknowns", [])
+        if isinstance(unknowns, list):
+            missing.extend(clean(value) for value in unknowns if clean(value))
+    for field in DOMAIN_FIELDS:
+        values = record.get(field, [])
+        if not isinstance(values, list) or not values:
+            missing.append(f"{DOMAIN_LABELS[field]} unresolved")
+            continue
+        if all(isinstance(item, dict) and clean(item.get("status")) == "not-reported" for item in values):
+            missing.append(f"{DOMAIN_LABELS[field]} not reported")
+    return list(dict.fromkeys(missing))
+
+
+def render_researcher_analysis(record: dict[str, Any]) -> list[str]:
+    conclusion = dimension_summary(record, "delta") or dimension_summary(record, "evidence") or "待确认。"
+    boundary = dimension_summary(record, "limitation") or "待确认。"
+    method_parts = [
+        value for value in (
+            dimension_summary(record, "representation"),
+            dimension_summary(record, "computation"),
+        ) if value
+    ]
+    significance_parts = [
+        value for value in (
+            dimension_summary(record, "problem"),
+            dimension_summary(record, "objective"),
+            dimension_summary(record, "delta"),
+        ) if value
+    ]
+    lines = ["## 结论", "", conclusion, "", "## 适用边界", "", boundary, ""]
+    lines.extend(["## 研究对象与工况", ""])
+    lines.extend(render_domain_groups(record, ("battery_context", "system_context", "test_conditions", "intervention")))
+    lines.extend(["", "## 方法或模型", "", " ".join(method_parts) or "待确认。", ""])
+    lines.extend(["## 定量结果", ""])
+    lines.extend(render_domain_groups(record, ("outcomes",)))
+    lines.extend(["", "## 证据强度", ""])
+    lines.extend(render_domain_groups(record, ("model_validation", "evidence_maturity")))
+    evidence_summary = dimension_summary(record, "evidence")
+    if evidence_summary:
+        lines.extend(["", evidence_summary])
+    lines.extend(["", "## 研究意义", "", " ".join(significance_parts) or "待确认。", ""])
+    lines.extend(["## 原文定位", ""])
+    locations = claim_source_locations(record)
+    lines.extend(f"- {location}" for location in locations)
+    if not locations:
+        lines.append("- 尚未记录原文位置。")
+    lines.extend(["", "## 未报告与待确认项", ""])
+    missing = missing_items(record)
+    lines.extend(f"- {item}" for item in missing)
+    if not missing:
+        lines.append("- 当前没有未解决项。")
+    lines.append("")
+    return lines
+
+
+def render_media_item(item: dict[str, Any], captions: dict[str, dict[str, Any]]) -> list[str]:
+    source_id = clean(item.get("id"))
+    caption = captions.get(clean(item.get("caption_id")), {})
+    label = "图" if source_id.startswith("F") else "表"
+    title = clean(item.get("alt_text")) or source_id
+    lines = [f'<a id="{source_id}"></a>', f"### {label}: {title}", ""]
+    placed_after = clean(item.get("placed_after"))
+    if placed_after:
+        lines.extend([f"**Placed near:** {placed_after}", ""])
+    image_path = clean(item.get("image_path"))
+    if image_path:
+        lines.extend([f"![{title}]({image_path})", ""])
+    else:
+        lines.extend([f"_{label} asset pending manual extraction._", ""])
+    lines.extend(
+        [
+            f"**Original caption:** {clean(caption.get('original_text')) or '未提供。'}",
+            "",
+            f"**中文图注:** {clean(caption.get('translation')) or '未提供。'}",
+            "",
+        ]
+    )
+    return lines
+
+
+def render_bilingual_body(record: dict[str, Any]) -> list[str]:
+    source_map = record.get("source_map", {})
+    blocks = source_map.get("blocks", []) if isinstance(source_map, dict) else []
+    figures = source_map.get("figures", []) if isinstance(source_map, dict) else []
+    tables = source_map.get("tables", []) if isinstance(source_map, dict) else []
+    valid_blocks = [item for item in blocks if isinstance(item, dict)]
+    captions = {clean(item.get("id")): item for item in valid_blocks if clean(item.get("id")).startswith("C")}
+    media = [item for item in [*figures, *tables] if isinstance(item, dict)]
+    by_placement: dict[str, list[dict[str, Any]]] = {}
+    for item in media:
+        by_placement.setdefault(clean(item.get("placed_after")), []).append(item)
+    lines = ["## 逐段中英对照", ""]
+    if not valid_blocks:
+        lines.extend(["_尚未建立原文块；当前视图仍为草稿。_", ""])
+        return lines
+    emitted_media: set[str] = set()
+    for block in sorted(valid_blocks, key=lambda item: (item.get("order", 0), clean(item.get("id")))):
+        source_id = clean(block.get("id"))
+        if source_id.startswith("C") and source_id in {clean(item.get("caption_id")) for item in media}:
+            continue
+        page = clean(block.get("page")) or "页码未知"
+        lines.extend(
+            [
+                f'<a id="{source_id}"></a>',
+                f"**Source:** p.{page} {source_id}",
+                "",
+                f"**Original:** {clean(block.get('original_text')) or '[unavailable]'}",
+                "",
+                f"**中文:** {clean(block.get('translation')) or '[待翻译]'}",
+                "",
+            ]
+        )
+        for item in by_placement.get(source_id, []):
+            lines.extend(render_media_item(item, captions))
+            emitted_media.add(clean(item.get("id")))
+    for item in media:
+        if clean(item.get("id")) not in emitted_media:
+            lines.extend(render_media_item(item, captions))
+    return lines
 
 
 def render_paper(record: dict[str, Any]) -> str:
     metadata = record.get("metadata", {})
+    task = clean(record.get("reading_task")) or "structured"
     lines = [
         f"# {clean(metadata.get('title')) or clean(record.get('paper_id'))}",
         "",
-        f"- Paper ID: `{clean(record.get('paper_id'))}`",
         f"- DOI: `{clean(metadata.get('doi')) or 'not available'}`",
-        f"- Journal: {clean(metadata.get('journal')) or 'not available'}",
-        f"- Year: {clean(metadata.get('year')) or 'not available'}",
-        f"- Reading status: `{clean(record.get('reading_status'))}`",
-        f"- PDF status: `{clean(record.get('pdf_status'))}`",
+        f"- 期刊：{clean(metadata.get('journal')) or '未提供'}",
+        f"- 年份：{clean(metadata.get('year')) or '未提供'}",
+        f"- 阅读状态：`{clean(record.get('reading_status'))}`",
         "",
     ]
-    for dimension in DIMENSIONS:
-        block = record.get("dimensions", {}).get(dimension, {})
-        lines.extend([f"## {DIMENSION_LABELS[dimension]}", "", clean(block.get("summary")) or "Unresolved.", ""])
-        claims = block.get("claims", []) if isinstance(block, dict) else []
-        for claim in claims:
-            if not isinstance(claim, dict):
-                continue
-            lines.extend(
-                [
-                    f"- `{clean(claim.get('claim_id'))}` {clean(claim.get('statement'))}",
-                    f"  - Evidence: `{clean(claim.get('evidence_scope'))}` / `{clean(claim.get('support'))}` / `{clean(claim.get('confidence'))}`",
-                    f"  - Locator: {locator_text(claim.get('locator')) or 'missing'}",
-                ]
-            )
-            if clean(claim.get("notes")):
-                lines.append(f"  - Notes: {clean(claim.get('notes'))}")
-        unknowns = block.get("unknowns", []) if isinstance(block, dict) else []
-        for unknown in unknowns:
-            if clean(unknown):
-                lines.append(f"- Unknown: {clean(unknown)}")
-        lines.append("")
+    if task in {"structured", "combined", "comparison"}:
+        lines.extend(render_researcher_analysis(record))
+    if task in {"bilingual", "combined"}:
+        lines.extend(render_bilingual_body(record))
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_synthesis(payload: dict[str, Any]) -> str:
-    lines = ["# Cross-Paper Synthesis", ""]
+def render_index(records: list[dict[str, Any]], synthesis: dict[str, Any]) -> str:
+    task = clean(records[0].get("reading_task")) or "structured"
+    task_label = {
+        "structured": "结构化精读",
+        "bilingual": "全文中英对照",
+        "combined": "结构化精读与中英对照",
+        "comparison": "跨论文比较",
+    }.get(task, task)
+    lines = ["# 锂电文献阅读", "", f"阅读方式：{task_label}", ""]
+    if task == "comparison":
+        scope = clean(synthesis.get("scope"))
+        lines.extend(["## 跨论文比较", "", scope or "尚未记录比较范围。", ""])
+        lines.append("查看[跨论文综合](03-cross-paper-synthesis.md)。")
+        lines.append("")
+    lines.extend(["## 论文", ""])
+    for record in records:
+        metadata = record.get("metadata", {})
+        title = clean(metadata.get("title")) or "题名缺失"
+        paper_id = clean(record.get("paper_id"))
+        conclusion = dimension_summary(record, "delta") or dimension_summary(record, "evidence")
+        boundary = dimension_summary(record, "limitation")
+        lines.extend(
+            [
+                f"### [{title}](papers/{paper_id}.md)",
+                "",
+                conclusion or "分析待完成。",
+                "",
+                f"适用边界：{boundary or '待确认。'}",
+                "",
+                f"状态：{clean(record.get('reading_status')) or '未知'}",
+                "",
+            ]
+        )
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def render_synthesis(payload: dict[str, Any], claims: Mapping[str, dict[str, Any]] | None = None) -> str:
+    claims = claims or {}
+    lines = ["# 跨论文综合", ""]
     if clean(payload.get("scope")):
         lines.extend([clean(payload.get("scope")), ""])
     comparisons = payload.get("comparisons", [])
     if not comparisons:
-        lines.extend(["No evidence-linked cross-paper comparison has been recorded.", ""])
+        lines.extend(["尚未记录有原文证据支持的跨论文比较。", ""])
     for item in comparisons:
         if not isinstance(item, dict):
             continue
         lines.extend([f"## {clean(item.get('theme'))}", "", clean(item.get("statement")), ""])
-        for label, field in (("Supporting", "supporting_claim_ids"), ("Contradicting", "contradicting_claim_ids")):
+        for label, field in (("支持证据", "supporting_claim_ids"), ("相反证据", "contradicting_claim_ids")):
             refs = item.get(field, [])
             if refs:
-                lines.append(f"- {label}: " + ", ".join(f"`{clean(ref)}`" for ref in refs))
-        lines.extend([f"- Confidence: `{clean(item.get('confidence'))}`", ""])
+                pointers = []
+                for ref in refs:
+                    claim = claims.get(clean(ref), {})
+                    title = clean(claim.get("paper_title")) or "题名缺失"
+                    source_ids = claim.get("source_ids", [])
+                    location = ", ".join(clean(value) for value in source_ids if clean(value))
+                    location = location or locator_text(claim.get("locator")) or "原文位置待补充"
+                    pointers.append(f"{title}（{location}）")
+                lines.append(f"- {label}：" + "；".join(pointers))
+        comparability = clean(item.get("comparability"))
+        if comparability:
+            lines.append(f"- 可比性：`{comparability}`")
+        incompatible = item.get("incompatible_conditions", [])
+        if isinstance(incompatible, list) and incompatible:
+            lines.append("- 不相容条件：" + "；".join(clean(value) for value in incompatible))
+        ranking = item.get("ranking", [])
+        if isinstance(ranking, list) and ranking:
+            lines.append("- 排序：" + " > ".join(clean(value) for value in ranking))
+        elif comparability and comparability != "comparable":
+            lines.append("- 排序：因条件不完全可比而不作排序。")
+        lines.extend([f"- 置信度：`{clean(item.get('confidence'))}`", ""])
     gaps = payload.get("gaps", [])
-    lines.extend(["## Evidence Gaps", ""])
+    lines.extend(["## 证据缺口", ""])
     if gaps:
         lines.extend(f"- {clean(gap)}" for gap in gaps if clean(gap))
     else:
-        lines.append("- No cross-paper gap has been recorded.")
+        lines.append("- 尚未记录跨论文证据缺口。")
     lines.append("")
     return "\n".join(lines)
 
@@ -553,7 +1054,8 @@ def render_workspace(output: Path, allow_invalid: bool = False) -> list[str]:
     errors.extend(validate_synthesis(synthesis, set(claims)))
     write_csv(output / "01-reading-queue.csv", QUEUE_FIELDS, queue_rows)
     write_csv(output / "02-evidence-ledger.csv", EVIDENCE_FIELDS, evidence_rows)
-    (output / "03-cross-paper-synthesis.md").write_text(render_synthesis(synthesis), encoding="utf-8")
+    (output / "03-cross-paper-synthesis.md").write_text(render_synthesis(synthesis, claims), encoding="utf-8")
+    (output / "index.md").write_text(render_index(records, synthesis), encoding="utf-8")
 
     checks = ["# Human Check", ""]
     for record in records:
@@ -562,6 +1064,39 @@ def render_workspace(output: Path, allow_invalid: bool = False) -> list[str]:
             checks.append(f"- `{clean(record.get('paper_id'))}` reading status is `{status}`.")
         if clean(record.get("pdf_status")) != "available":
             checks.append(f"- `{clean(record.get('paper_id'))}` PDF is `{clean(record.get('pdf_status'))}`.")
+        task = clean(record.get("reading_task")) or "structured"
+        source_map = record.get("source_map", {})
+        blocks = source_map.get("blocks", []) if isinstance(source_map, dict) else []
+        figures = source_map.get("figures", []) if isinstance(source_map, dict) else []
+        tables = source_map.get("tables", []) if isinstance(source_map, dict) else []
+        if clean(record.get("source_format")) == "scanned-pdf":
+            checks.append(
+                f"- `{clean(record.get('paper_id'))}` requires manual OCR confidence review; Reader does not run an OCR backend."
+            )
+        if task in {"bilingual", "combined"}:
+            if not blocks:
+                checks.append(
+                    f"- `{clean(record.get('paper_id'))}` has no bilingual source blocks; extraction/translation remains pending."
+                )
+            for block in blocks if isinstance(blocks, list) else []:
+                if isinstance(block, dict) and (
+                    not clean(block.get("original_text")) or not clean(block.get("translation"))
+                ):
+                    checks.append(
+                        f"- `{clean(record.get('paper_id'))}` bilingual block {clean(block.get('id'))} is incomplete."
+                    )
+            for item in [
+                *(figures if isinstance(figures, list) else []),
+                *(tables if isinstance(tables, list) else []),
+            ]:
+                if not isinstance(item, dict):
+                    continue
+                image_path = clean(item.get("image_path"))
+                asset_path = output / "papers" / image_path if image_path else None
+                if not image_path or asset_path is None or not asset_path.resolve().is_file():
+                    checks.append(
+                        f"- `{clean(record.get('paper_id'))}` {clean(item.get('id'))} needs manual figure/table extraction and placement review."
+                    )
     checks.extend(f"- Validation: {error}" for error in errors)
     if len(checks) == 2:
         checks.append("- No unresolved checks.")
@@ -579,6 +1114,11 @@ def validate_workspace(output: Path, allow_incomplete: bool) -> list[str]:
     if errors:
         return errors
     records = load_records(output)
+    if any(clean(record.get("schema_version")) == "1.1" for record in records):
+        if not (output / "index.md").is_file():
+            errors.append("missing required output: index.md")
+        if not (output / "assets").is_dir():
+            errors.append("missing required output: assets")
     for record in records:
         errors.extend(validate_record(record, complete_required=not allow_incomplete))
     claims = collect_claims(records)
@@ -617,8 +1157,25 @@ def build_parser() -> argparse.ArgumentParser:
 
     prepare_parser = subparsers.add_parser("prepare", help="create a reader workspace")
     prepare_parser.add_argument("--finder-dir", help="Finder output directory")
-    prepare_parser.add_argument("--ledger", help="Finder-compatible paper ledger CSV")
+    prepare_parser.add_argument("--ledger", help="Finder-compatible paper list CSV")
+    prepare_parser.add_argument("--workflow-consent", help="explicit Finder workflow-consent.json path")
+    prepare_parser.add_argument(
+        "--download-mapping",
+        help="Nature Downloader record_id,doi,file_path,status mapping",
+    )
     prepare_parser.add_argument("--pdf", action="append", default=[], help="additional PDF; repeatable")
+    prepare_parser.add_argument(
+        "--task",
+        choices=sorted(READING_TASKS),
+        default="structured",
+        help="reader view to prepare (default: structured)",
+    )
+    prepare_parser.add_argument(
+        "--source-format",
+        choices=sorted(SOURCE_FORMATS),
+        default="pdf-text",
+        help="source routing hint from manifest.yaml (default: pdf-text)",
+    )
     prepare_parser.add_argument("--output-dir", required=True)
     prepare_parser.add_argument("--force", action="store_true", help="refresh generated templates")
     prepare_parser.set_defaults(func=prepare)

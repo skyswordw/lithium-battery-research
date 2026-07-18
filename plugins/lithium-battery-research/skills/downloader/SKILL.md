@@ -1,55 +1,80 @@
 ---
 name: downloader
-description: Acquire and verify lawful full-text PDFs for papers in a Finder schema v2 ledger. Use when Codex needs to download declared open-access PDFs, turn institution-authorized or access-controlled records into auditable manual tasks, import PDFs obtained by a researcher, verify PDF signature, size, DOI or title identity, or prepare a validated full-text workspace for Reader. Do not use to bypass access controls, retain credentials or sessions, discover papers, or interpret scientific claims.
+description: Acquire lawful open-access or user-authorized research full text after Finder, report auditable download statuses, and prepare successful PDFs for Reader. Use for DOI/title batches, user-supplied resource entries, manual browser handoff, or local PDF preparation. The external CDP backend is experimental and requires an explicit per-run gate. Never interact automatically with CAPTCHA, robot, Turnstile, slider, WAF, login, or identity challenges.
 ---
 
 # Downloader
 
-Acquire full texts without changing Finder's screening decisions. Read [access-policy.md](references/access-policy.md) before retrieving files and [output-contract.md](references/output-contract.md) before handing results to another Skill.
+Use this Skill only after the user separately authorizes acquisition. Read [upstream-workflow.md](references/upstream-workflow.md) before every download or browser-handoff task.
 
-## Create A Download Workspace
+## Configure A Runtime Entry
 
-Run from this Skill directory:
+Do not use bundled organization presets. Accept only an HTTPS resource or database entry URL supplied by the user for the current environment:
 
 ```bash
-python3 scripts/downloader.py run \
+python3 scripts/configure_school.py url "https://library.example/resources"
+python3 scripts/configure_school.py show
+python3 scripts/configure_school.py health
+```
+
+The historical script filename is retained for command compatibility. It writes only `~/.config/lit-dl/access.json`, rejects embedded credentials, and does not probe the URL.
+
+## Gate The Experimental Backend
+
+The upstream dependency named `web-access-main` has no confirmed authoritative repository, fixed commit, license, or reproducible installation instructions. Do not install it from search results or claim that the browser backend is generally available.
+
+Use the CDP path only when the user already has a compatible local proxy, has authorized the browser task, and explicitly approves the experimental backend for this run:
+
+```bash
+node scripts/preflight.mjs --experimental-cdp
+python3 scripts/finder_adapter.py \
   --finder-dir <finder-output-dir> \
-  --output-dir <downloader-output-dir>
+  --out <download-output-dir> \
+  --experimental-cdp
 ```
 
-Use `--ledger` and optional `--download-queue` instead when the Finder files are stored separately. Downloader accepts Finder ledger schema `2.0`; resolve unsupported versions in Finder before acquisition.
+Without that gate, stop and offer a manual PDF handoff to Reader.
 
-The script automatically requests only records marked `include` with an OA state and an HTTP(S) PDF URL. It validates the PDF signature, plausible size, and DOI or title mapping. It copies an already available Finder PDF after applying the same checks.
+## Stop At Every Challenge
 
-## Complete Manual Tasks
+For every publisher and database:
 
-Use `02-manual-queue.csv` for records that require an authorized interactive session, access-control handling, screening resolution, or identity confirmation. Never automate an access challenge, add cookies or credentials to this workspace, or treat an HTML response as a PDF.
+- classify login, CAPTCHA, robot, Turnstile, slider, WAF, Cloudflare, verification, HTTP 202, and HTTP 403 states as user handoff;
+- do not click, drag, solve, retry, or invoke a challenge handler;
+- leave the challenged browser tab open and continue the batch with the next record;
+- ask the user to complete any lawful action directly in the browser, then attach the PDF or pass its local path to Reader.
 
-After a researcher lawfully obtains a file, import it with a stable mapping hint:
+## Prepare Reader Input
+
+Successful Finder batches write `download-mapping.csv` with exactly:
+
+```text
+record_id,doi,file_path,status
+```
+
+Prepare verified success rows for Reader:
 
 ```bash
-python3 scripts/downloader.py import-pdf \
-  --output-dir <downloader-output-dir> \
-  --pdf <downloaded.pdf> \
-  --record-id <finder-record-id>
+python3 ../reader/scripts/reader.py prepare \
+  --finder-dir <finder-output-dir> \
+  --download-mapping <download-output-dir>/download-mapping.csv \
+  --output-dir <reader-output-dir>
 ```
 
-Use `--doi` or `--title` instead of `--record-id` when appropriate. With no hint, import succeeds only if the PDF uniquely matches one ledger row by DOI or title. An identity conflict or unclear match remains `needs-human-review`, never `acquired`.
-
-## Validate And Handoff
+For manually obtained files, bypass Downloader import logic:
 
 ```bash
-python3 scripts/downloader.py validate --output-dir <downloader-output-dir>
+python3 ../reader/scripts/reader.py prepare \
+  --pdf <manually-obtained.pdf> \
+  --output-dir <reader-output-dir>
 ```
 
-Return the validated `01-download-ledger.csv`, unresolved `02-manual-queue.csv`, and `papers/` directory. State how many files are DOI-verified, title-verified, unresolved, manual, or failed. Do not claim that a valid PDF supports a scientific finding; hand scientific reading to Reader.
+Repeat `--pdf` for multiple files.
 
-## Quality Gates
+## Boundaries
 
-- Keep Finder input files read-only and preserve every `record_id`.
-- Acquire only included papers through declared OA URLs or researcher-supplied files.
-- Keep access-control and institution-authorized routes as auditable human tasks.
-- Reject credential-bearing and non-HTTP(S) URLs.
-- Mark valid but identity-unclear files for human review.
-- Record SHA-256, byte size, acquisition method, source URL, timestamps, and failure reason.
-- Never save credentials, cookies, browser state, or hidden access tokens.
+- Never read, export, or persist passwords, cookies, tokens, authorization headers, browser profiles, local storage, or identity answers.
+- Never bypass paywalls or access controls.
+- Never infer access entitlement from a handoff or failure status.
+- Never describe fixture-only IEEE behavior as a verified real download.
+- Preserve partial failures and canonical statuses without fabricating a successful file.

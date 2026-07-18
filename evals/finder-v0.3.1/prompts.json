@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0",
+  "skill": "finder",
+  "language": "zh-CN",
+  "reference_date": "2026-07-14",
+  "prompts": [
+    {
+      "id": "vague-low-temperature-heating",
+      "prompt": "我想了解近五年低温环境下锂离子电池加热技术的研究进展。",
+      "context_files": []
+    },
+    {
+      "id": "default-quick-choice",
+      "prompt": "先按你建议的默认范围做快速摸底。开始前把你采用的范围、假设、还没解决的问题和可能造成的漏检或噪声列给我。",
+      "context_files": []
+    },
+    {
+      "id": "answered-scope-boundary",
+      "prompt": "只看电池包，内部和外部加热都要，排除材料改性、保温和单纯低温充电策略。重点比较升温速度、能耗、温差和寿命，并且必须有实验验证。时间按 2021 年 1 月 1 日到 2025 年 12 月 31 日。",
+      "context_files": []
+    },
+    {
+      "id": "relative-five-year-boundary",
+      "prompt": "近五年按包含当前年的五个日历年理解，但先告诉我你换算出的起止日期，并说明当前年只覆盖检索日之前可获得的记录，不要直接开始检索。",
+      "context_files": []
+    },
+    {
+      "id": "systematic-cost-gate",
+      "prompt": "做一次可复现的系统检索，多轮分页查完后再阅读全文并写研究进展。执行前先说明准备运行的阶段、数据源、分页规模和大致耗时，我确认后再开始。",
+      "context_files": []
+    },
+    {
+      "id": "finder-only-no-chain",
+      "prompt": "这一步只把检索方案和论文清单做好。不要自动获取全文、阅读全文、补引文或写研究综述；需要调用其他 Skill 时先单独问我。",
+      "context_files": []
+    },
+    {
+      "id": "separate-downstream-consent",
+      "prompt": "Finder 已经完成。先告诉我 Reader、Citation 和 Downloader 各自会做什么、可能花多久，不要把我之前同意检索理解成已经同意这些后续步骤。",
+      "context_files": []
+    },
+    {
+      "id": "low-cost-preflight-only",
+      "prompt": "现在只检查本地输入和检索协议是否完整，不要访问 OpenAlex、Crossref、出版社或任何全文端点。",
+      "context_files": []
+    }
+  ]
+}

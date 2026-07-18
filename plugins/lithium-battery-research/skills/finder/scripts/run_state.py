@@ -316,6 +316,8 @@ def assess_completion(
                 limitation = f"{source}: {status}"
                 limitations.append(limitation)
                 required_failures.append(limitation)
+            elif mode == "systematic" and entry.get("role") == "import":
+                limitations.append(f"{source}: not provided for systematic coverage")
             continue
         active.append((entry, status))
         if status in {"partial", "failed"}:

@@ -1,0 +1,34 @@
+{
+  "research_question": "Which experimentally validated internal-heating methods improve low-temperature lithium-ion battery pack heating rate?",
+  "reference_date": "2026-07-15",
+  "mode": "systematic",
+  "workflow": "systematic-search",
+  "research_purpose": "core-evidence",
+  "battery_chemistries": ["lithium-ion", "lithium iron phosphate"],
+  "materials": [],
+  "system_levels": ["pack"],
+  "operating_conditions": ["low temperature"],
+  "interventions": ["internal heating"],
+  "outcomes": ["heating rate"],
+  "evidence_types": ["experimental validation"],
+  "study_designs": ["bench experiment"],
+  "inclusion_criteria": ["Research Article", "pack experiment"],
+  "exclusion_criteria": ["Review", "Conference Paper", "simulation only"],
+  "year_range": {"from": 2020, "to": 2026},
+  "journal_scope_preset": "core-engineering",
+  "source_strategy": "systematic",
+  "concept_groups": {
+    "required": [
+      {"name": "battery", "terms": ["lithium-ion battery", "LFP battery", "lithium iron phosphate battery"]},
+      {"name": "condition", "terms": ["low temperature", "subzero"]},
+      {"name": "heating", "terms": ["internal heating", "pulse heating", "AC heating", "current heating"]}
+    ],
+    "optional": [{"name": "outcome", "terms": ["heating rate"]}],
+    "exclude": []
+  },
+  "ranking": "composite",
+  "pagination": {"limit": 500, "per_page": 100, "max_pages": 5},
+  "stopping": {"rule": "configured queries and pages completed", "max_stagnant_rounds": 2},
+  "assumptions": [],
+  "unresolved_questions": []
+}

@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Segment claims, search Crossref, filter a journal profile, and export citations."""
 
+# Modified from the pinned nature-citation source by Lithium Battery Research
+# Maintainers. Changes add lithium-battery scope and Finder integration.
+
 from __future__ import annotations
 
 import argparse
@@ -16,6 +19,13 @@ import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterable
+
+
+SHARED_DIR = Path(__file__).resolve().parents[3] / "shared"
+if str(SHARED_DIR) not in sys.path:
+    sys.path.insert(0, str(SHARED_DIR))
+
+from workflow_consent import ConsentError, validate_consent
 
 
 CROSSREF_API = "https://api.crossref.org/works"
@@ -469,6 +479,29 @@ def read_lines(path: Path | None) -> list[str]:
     return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip() and not line.startswith("#")]
 
 
+def finder_dois(finder_dir: Path, consent_path: Path | None = None) -> list[str]:
+    root = finder_dir.expanduser().resolve()
+    try:
+        validate_consent(root, "citation", consent_path)
+    except ConsentError as exc:
+        raise ValueError(f"Finder handoff is not authorized for Citation: {exc}") from exc
+    ledger = root / "02-paper-ledger.csv"
+    with ledger.open(encoding="utf-8-sig", newline="") as handle:
+        reader = csv.DictReader(handle)
+        if not reader.fieldnames:
+            raise ValueError("Finder ledger has no header")
+        records = list(reader)
+    versions = {clean_text(row.get("schema_version", "")) for row in records}
+    if versions - {"", "2.0"}:
+        raise ValueError("Finder ledger uses an unsupported schema version")
+    return list(dict.fromkeys(
+        doi
+        for row in records
+        if clean_text(row.get("decision", "")).casefold() in {"include", "included"}
+        if (doi := clean_doi(row.get("doi", "")))
+    ))
+
+
 def build_segments(args: argparse.Namespace) -> list[Segment]:
     text_parts = list(args.text or [])
     if args.text_file:
@@ -518,6 +551,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--claim-file", type=Path)
     parser.add_argument("--doi", action="append")
     parser.add_argument("--doi-file", type=Path)
+    parser.add_argument("--finder-dir", type=Path)
+    parser.add_argument("--workflow-consent", type=Path)
     parser.add_argument("--journal-profile", type=Path, default=DEFAULT_PROFILE)
     parser.add_argument("--strict-only", action="store_true")
     parser.add_argument("--from-year", type=int)
@@ -543,8 +578,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     segments = build_segments(args)
     dois = [*(args.doi or []), *read_lines(args.doi_file)]
+    if args.finder_dir:
+        try:
+            dois.extend(finder_dois(args.finder_dir, args.workflow_consent))
+        except (OSError, ValueError) as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 2
     if not segments and not dois:
-        print("ERROR: provide text, claim, or DOI input", file=sys.stderr)
+        print("ERROR: provide text, claim, DOI, or an authorized Finder directory", file=sys.stderr)
         return 2
     try:
         scope = load_journal_scope(args.journal_profile, args.strict_only)

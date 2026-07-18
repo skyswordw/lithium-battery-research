@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.6",
+  "language": "zh-CN",
+  "reference_date": "2026-07-16",
+  "prompts": [
+    {
+      "id": "low-temperature-heating",
+      "prompt": "我想了解近五年低温环境下锂离子电池加热技术的研究进展。请先帮我把研究范围理清楚。"
+    },
+    {
+      "id": "materials-interfaces",
+      "prompt": "我想研究硅负极界面膜形成对首次库仑效率和循环衰减的影响，请先整理检索范围。"
+    },
+    {
+      "id": "soc-soh",
+      "prompt": "请帮我查找锂离子电池 SOC 和 SOH 联合估计方法，先给出需要确认的研究边界。"
+    },
+    {
+      "id": "thermal-runaway-propagation",
+      "prompt": "我想研究方形电芯到模组层级的热失控传播抑制，关注隔热设计和针刺实验，请先整理检索范围。"
+    },
+    {
+      "id": "aging-life",
+      "prompt": "我想梳理磷酸铁锂储能系统的循环老化、日历老化和寿命预测研究，请先帮我限定范围。"
+    },
+    {
+      "id": "recycling-second-life",
+      "prompt": "我想了解退役动力电池梯次利用的安全评估、经济性和寿命要求，请先整理检索边界。"
+    },
+    {
+      "id": "fully-specified",
+      "prompt": "请快速检索 2022 至 2026 年锂离子电池包在低温环境下的内部加热研究。排除纯材料改性、保温措施和单纯优化低温充电策略，重点关注升温速度、能耗、温度均匀性和寿命影响。实验与建模都可以，但优先展示有电池包实验验证的 Research Article。先生成检索草案，不要开始检索。"
+    }
+  ]
+}

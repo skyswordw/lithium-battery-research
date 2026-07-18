@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/lithium-battery-research/research-brief.schema.json",
+  "title": "Lithium Battery Research Brief 1.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "brief_version",
+    "status",
+    "research_question",
+    "dimensions",
+    "dimension_sources",
+    "questions",
+    "assumptions",
+    "risks",
+    "terminology_packs"
+  ],
+  "properties": {
+    "brief_version": {"const": "1.0"},
+    "status": {"type": "string", "enum": ["draft", "ready", "resolved"]},
+    "research_question": {"type": "string", "minLength": 1},
+    "dimensions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object_system",
+        "chemistry_material",
+        "operating_condition",
+        "intervention_mechanism",
+        "outcome",
+        "evidence_requirement",
+        "exclusions"
+      ],
+      "properties": {
+        "object_system": {"$ref": "#/$defs/stringArray"},
+        "chemistry_material": {"$ref": "#/$defs/stringArray"},
+        "operating_condition": {"$ref": "#/$defs/stringArray"},
+        "intervention_mechanism": {"$ref": "#/$defs/stringArray"},
+        "outcome": {"$ref": "#/$defs/stringArray"},
+        "evidence_requirement": {"$ref": "#/$defs/stringArray"},
+        "exclusions": {"$ref": "#/$defs/stringArray"}
+      }
+    },
+    "dimension_sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object_system",
+        "chemistry_material",
+        "operating_condition",
+        "intervention_mechanism",
+        "outcome",
+        "evidence_requirement",
+        "exclusions"
+      ],
+      "properties": {
+        "object_system": {"$ref": "#/$defs/dimensionSource"},
+        "chemistry_material": {"$ref": "#/$defs/dimensionSource"},
+        "operating_condition": {"$ref": "#/$defs/dimensionSource"},
+        "intervention_mechanism": {"$ref": "#/$defs/dimensionSource"},
+        "outcome": {"$ref": "#/$defs/dimensionSource"},
+        "evidence_requirement": {"$ref": "#/$defs/dimensionSource"},
+        "exclusions": {"$ref": "#/$defs/dimensionSource"}
+      }
+    },
+    "questions": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {"$ref": "#/$defs/question"}
+    },
+    "assumptions": {"$ref": "#/$defs/stringArray"},
+    "risks": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/risk"}
+    },
+    "terminology_packs": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/packIdentity"}
+    }
+  },
+  "$defs": {
+    "stringArray": {
+      "type": "array",
+      "items": {"type": "string", "minLength": 1},
+      "uniqueItems": true
+    },
+    "dimensionSource": {
+      "type": "string",
+      "enum": ["user-supplied", "question-derived", "proposed-default", "user-confirmed", "unspecified"]
+    },
+    "option": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {"type": "string", "minLength": 1},
+        "label": {"type": "string", "minLength": 1}
+      }
+    },
+    "question": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "dimension",
+        "prompt",
+        "selection_mode",
+        "options",
+        "default",
+        "answer",
+        "status",
+        "risk"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "object-system",
+            "chemistry-material",
+            "operating-condition",
+            "intervention-mechanism",
+            "outcome",
+            "evidence-requirement",
+            "exclusions"
+          ]
+        },
+        "dimension": {
+          "type": "string",
+          "enum": [
+            "object_system",
+            "chemistry_material",
+            "operating_condition",
+            "intervention_mechanism",
+            "outcome",
+            "evidence_requirement",
+            "exclusions"
+          ]
+        },
+        "prompt": {"type": "string", "minLength": 1},
+        "selection_mode": {"type": "string", "enum": ["single", "multiple"]},
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/option"}
+        },
+        "default": {"$ref": "#/$defs/stringArray"},
+        "answer": {"$ref": "#/$defs/stringArray"},
+        "status": {"type": "string", "enum": ["open", "resolved"]},
+        "risk": {"$ref": "#/$defs/risk"}
+      }
+    },
+    "risk": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {"type": "string", "minLength": 1},
+        "message": {"type": "string", "minLength": 1}
+      }
+    },
+    "packIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pack_id", "version", "sha256"],
+      "properties": {
+        "pack_id": {"type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  }
+}

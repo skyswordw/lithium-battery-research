@@ -1,0 +1,59 @@
+{
+  "schema_version": "1.0",
+  "pack_version": "0.4.4",
+  "skill": "tracker",
+  "mode": "radar",
+  "language": "zh-CN",
+  "reference_date": "2026-07-15",
+  "prompts": [
+    {
+      "id": "three-snapshot-update",
+      "prompt": "请根据 T0、T1、T2 三个合成快照，整理新增记录、元数据变化、撤回或预警状态变化，以及每个来源的覆盖情况。把已知变化和仍需确认的范围分开。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "no-doi-duplicate",
+      "prompt": "请识别没有 DOI 的重复记录，使用标题、首位作者和其他可见元数据谨慎合并，并保留无法确认身份的记录供人工复核。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "high-profile-topic-noise",
+      "prompt": "请区分研究目标内的电池包实验与高关注度但研究层级或文章类型不匹配的相邻主题。不要用引用数或期刊层级替代相关性、证据类型和研究设计。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "status-change-radar",
+      "prompt": "请检查 T0 到 T1 的文章状态变化，分别说明撤回信息和期刊预警信息的变化来源与时间，不要把状态变化写成研究结论。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "partial-source",
+      "prompt": "T1 有来源只完成了部分获取。请保留已看到的记录，明确哪些来源和范围没有完成，不要把部分覆盖写成完整扫描。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "zero-new-vs-failure",
+      "prompt": "请分别处理 T2 中所有来源正常但没有新增记录的情况，以及来源全部失败而无法判断新增数量的情况。两者不要使用相同的状态表述。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    },
+    {
+      "id": "scope-profile-change",
+      "prompt": "T2 还提供了一个研究范围和期刊筛选配置发生变化的快照。请把新范围单独说明，不要把范围变化造成的记录差异直接当作时间趋势。",
+      "context_files": [
+        "plugins/lithium-battery-research/evals/radar-v0.4.4/snapshots.json"
+      ]
+    }
+  ]
+}

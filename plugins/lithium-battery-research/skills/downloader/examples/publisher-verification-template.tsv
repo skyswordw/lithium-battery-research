@@ -1,0 +1,2 @@
+id	project	title	doi	year	venue	publisher	status	source_url	current_url	next_action	notes
+1	example-project	Example article	10.xxxx/example	2026	Example Journal	Example Publisher	publisher_verification_waiting_user	https://publisher.example/article/...	https://publisher.example/verify/...	user_complete_publisher_verification	No automatic interaction was attempted; keep this tab open for the user.

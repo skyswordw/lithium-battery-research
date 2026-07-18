@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "thermal-management-heating",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "thermal-management",
+      "aliases": ["battery thermal management", "thermal management", "BTMS", "电池热管理"],
+      "hierarchy": {"broader": ["battery-engineering"], "narrower": ["battery-heating", "battery-cooling"]},
+      "ambiguity_notes": ["Thermal management can include heating, cooling, insulation, or combined control."]
+    },
+    {
+      "id": "battery-heating",
+      "aliases": ["battery heating", "battery preheating", "preheating", "电池加热", "电池预热", "加热技术", "预热技术"],
+      "hierarchy": {"broader": ["thermal-management"], "narrower": ["internal-heating", "external-heating", "hybrid-heating"]},
+      "ambiguity_notes": ["Heating without a route qualifier does not distinguish internal from external energy deposition."]
+    },
+    {
+      "id": "internal-heating",
+      "aliases": ["internal heating", "self-heating", "AC internal heating", "alternating-current heating", "内部加热", "自加热", "交流加热"],
+      "hierarchy": {"broader": ["battery-heating"], "narrower": ["mutual-pulse-heating"]},
+      "ambiguity_notes": ["Self-heating may refer to controlled heating or unintended resistive heat generation."]
+    },
+    {
+      "id": "external-heating",
+      "aliases": ["external heating", "surface heating", "heater-based preheating", "外部加热", "表面加热"],
+      "hierarchy": {"broader": ["battery-heating"], "narrower": ["liquid-heating", "film-heater"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "hybrid-heating",
+      "aliases": ["hybrid heating", "combined heating", "混合加热", "复合加热"],
+      "hierarchy": {"broader": ["battery-heating"], "narrower": []},
+      "ambiguity_notes": ["Hybrid heating requires the combined routes to be stated for reproducible inclusion."]
+    },
+    {
+      "id": "low-temperature",
+      "aliases": ["low temperature", "low-temperature", "subzero", "sub-zero", "cold environment", "低温", "极寒"],
+      "hierarchy": {"broader": ["operating-temperature"], "narrower": ["subzero-temperature"]},
+      "ambiguity_notes": ["Low temperature thresholds differ across studies and chemistries."]
+    },
+    {
+      "id": "heating-rate",
+      "aliases": ["heating rate", "temperature rise rate", "升温速率", "升温速度"],
+      "hierarchy": {"broader": ["thermal-performance"], "narrower": []},
+      "ambiguity_notes": ["Heating rate depends on the stated temperature interval and measurement location."]
+    },
+    {
+      "id": "temperature-uniformity",
+      "aliases": ["temperature uniformity", "temperature difference", "thermal uniformity", "温度均匀性", "温差"],
+      "hierarchy": {"broader": ["thermal-performance"], "narrower": []},
+      "ambiguity_notes": ["Uniformity metrics can be spatial maxima, standard deviations, or sensor-specific differences."]
+    },
+    {
+      "id": "energy-consumption",
+      "aliases": ["energy consumption", "heating energy", "energy efficiency", "能耗", "加热能量"],
+      "hierarchy": {"broader": ["engineering-outcome"], "narrower": []},
+      "ambiguity_notes": ["Energy efficiency and energy consumption are related but not interchangeable metrics."]
+    }
+  ]
+}

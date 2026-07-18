@@ -1,0 +1,200 @@
+{
+  "schema_version": "1.0",
+  "strategies": {
+    "quick": {
+      "coverage_claim": "快速摸底，不代表系统查全",
+      "sources": [
+        {
+          "source": "OpenAlex",
+          "tier": "T1",
+          "role": "discovery",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "metadata-verification",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": false
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "fallback-discovery",
+          "required": false,
+          "default_availability": "skipped",
+          "activation": "on-discovery-failure",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Semantic Scholar",
+          "tier": "T2",
+          "role": "discovery",
+          "required": false,
+          "default_availability": "not-configured",
+          "activation": "when-requested",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "WoS",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Scopus",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        }
+      ]
+    },
+    "enhanced": {
+      "coverage_claim": "增强公共来源检索；未提供的专业数据库结果不计入覆盖",
+      "sources": [
+        {
+          "source": "OpenAlex",
+          "tier": "T1",
+          "role": "discovery",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Semantic Scholar",
+          "tier": "T2",
+          "role": "discovery",
+          "required": false,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "metadata-verification",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": false
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "fallback-discovery",
+          "required": false,
+          "default_availability": "skipped",
+          "activation": "on-discovery-failure",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Seed citation graph",
+          "tier": "T2",
+          "role": "citation-expansion",
+          "required": false,
+          "default_availability": "skipped",
+          "activation": "when-requested",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "WoS",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Scopus",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        }
+      ]
+    },
+    "systematic": {
+      "coverage_claim": "带限制系统检索；缺少 WoS 或 Scopus 导入时不得声称系统查全",
+      "sources": [
+        {
+          "source": "OpenAlex",
+          "tier": "T1",
+          "role": "discovery",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Semantic Scholar",
+          "tier": "T2",
+          "role": "discovery",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "metadata-verification",
+          "required": true,
+          "default_availability": "enabled",
+          "activation": "always",
+          "counts_discovery_contribution": false
+        },
+        {
+          "source": "Crossref",
+          "tier": "T1",
+          "role": "fallback-discovery",
+          "required": false,
+          "default_availability": "skipped",
+          "activation": "on-discovery-failure",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Seed citation graph",
+          "tier": "T2",
+          "role": "citation-expansion",
+          "required": false,
+          "default_availability": "skipped",
+          "activation": "when-requested",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "WoS",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        },
+        {
+          "source": "Scopus",
+          "tier": "T3",
+          "role": "import",
+          "required": false,
+          "default_availability": "not-provided",
+          "activation": "when-provided",
+          "counts_discovery_contribution": true
+        }
+      ]
+    }
+  }
+}

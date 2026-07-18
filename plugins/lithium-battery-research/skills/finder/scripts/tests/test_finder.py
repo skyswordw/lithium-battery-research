@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import csv
 import importlib.util
 import json
@@ -32,11 +33,79 @@ class FinderTests(unittest.TestCase):
         )
         self.assertEqual(nature_energy["warning_list_status"], "clear-through-2025")
 
+    def test_protocol_12_run_never_auto_downloads_full_text(self):
+        draft = finder.search_protocol.normalize_intake(
+            {
+                "mode": "quick",
+                "research_question": "low-temperature lithium-ion battery pack internal heating",
+                "battery_chemistries": ["lithium-ion"],
+                "system_levels": ["pack"],
+                "operating_conditions": ["low temperature"],
+                "interventions": ["internal heating"],
+                "outcomes": ["heating rate"],
+                "evidence_types": ["experimental validation"],
+                "study_designs": ["experimental research"],
+                "exclusion_criteria": ["material modification only"],
+                "concept_groups": {
+                    "required": [
+                        {"name": "battery", "terms": ["lithium-ion battery"]},
+                        {"name": "heating", "terms": ["internal heating"]},
+                    ],
+                    "optional": [],
+                    "exclude": [],
+                },
+            }
+        )
+        confirmed = finder.search_protocol.confirm_protocol(draft, choice="resolved")
+        args = argparse.Namespace(
+            skip_download=False,
+            journal_profile=None,
+            warning_profile=None,
+            offline_fixture=None,
+            mailto=None,
+            review_html=None,
+            min_pdf_bytes=1024,
+        )
+        finder._configure_protocol_run(args, confirmed)
+        self.assertTrue(args.skip_download)
+
     def test_warning_profile_overlay(self):
         pool = finder.apply_warning_profile(self.pool, FIXTURES / "warning-profile.csv")
         warning = next(row for row in pool if row["journal"] == "Former Warning Journal")
         self.assertEqual(warning["warning_list_status"], "listed")
         self.assertEqual(warning["warning_list_match_edition"], "2020")
+
+    def test_core_top_title_issn_conflict_requires_human_review(self):
+        profile = Path(__file__).resolve().parents[4] / "shared" / "journal-pool.csv"
+        pool = finder.load_journal_pool(profile)
+        record = finder.default_record()
+        record.update(
+            title="Conflicting journal identity",
+            journal="Nature Energy",
+            journal_issn_eissn="2542-4351",
+            document_type="article",
+        )
+
+        finder.apply_pool_policy(record, pool, strict_only=True)
+
+        self.assertEqual("human-review", record["screening_decision"])
+        self.assertEqual("journal-title-issn-conflict", record["reason_code"])
+        self.assertIn("journal title and ISSN", record["human_check"])
+
+    def test_warning_match_remains_a_hard_gate_during_identity_conflict(self):
+        pool = finder.apply_warning_profile(self.pool, FIXTURES / "warning-profile.csv")
+        record = finder.default_record()
+        record.update(
+            title="Conflicting warning identity",
+            journal="Former Warning Journal",
+            journal_issn_eissn="1234-5678",
+            document_type="article",
+        )
+
+        finder.apply_pool_policy(record, pool)
+
+        self.assertEqual("exclude", record["screening_decision"])
+        self.assertEqual("warning-list", record["reason_code"])
 
     def test_year_filter_does_not_override_warning_exclusion(self):
         pool = finder.apply_warning_profile(self.pool, FIXTURES / "warning-profile.csv")
@@ -50,6 +119,32 @@ class FinderTests(unittest.TestCase):
         finder.apply_pool_policy(record, pool)
         finder.apply_year_range(record, 2024, 2025)
         self.assertEqual(record["reason_code"], "warning-list")
+
+    def test_adjacent_strategy_is_excluded_only_without_active_heating(self):
+        protocol = finder.search_protocol.normalize_intake(
+            {
+                "research_question": "low-temperature lithium-ion battery heating",
+                "compatibility_mode": "legacy-low-temperature",
+            }
+        )
+        charging = finder.default_record()
+        charging.update(
+            title="Low-temperature charging strategy for lithium-ion battery",
+            abstract="A charging protocol is evaluated under low temperature.",
+            screening_decision="include",
+        )
+        result = finder.apply_protocol_topic_policy(charging, protocol)
+        self.assertEqual("exclude", result["screening_decision"])
+        self.assertEqual("adjacent-strategy-only", result["reason_code"])
+
+        heating = finder.default_record()
+        heating.update(
+            title="Internal heating for low-temperature lithium-ion battery charging",
+            abstract="Internal heating supports a charging strategy under low temperature.",
+            screening_decision="include",
+        )
+        result = finder.apply_protocol_topic_policy(heating, protocol)
+        self.assertNotEqual("adjacent-strategy-only", result["reason_code"])
 
     def test_import_formats_dedupe_and_policy(self):
         records = []
@@ -238,6 +333,250 @@ class FinderTests(unittest.TestCase):
         self.assertEqual(1, crossref["unique_additions"])
         self.assertTrue(crossref["fallback_used"])
 
+    def test_crossref_metadata_verification_is_not_an_independent_discovery(self):
+        openalex = {"results": [{
+            "id": "https://openalex.org/W-verification",
+            "title": "Verified battery heating article",
+            "doi": "https://doi.org/10.1234/verification-only",
+            "type": "article",
+            "primary_location": {
+                "source": {
+                    "display_name": "Journal of Battery Research",
+                    "issn": ["1234-5678"],
+                }
+            },
+        }]}
+        crossref = {"message": {
+            "DOI": "10.1234/verification-only",
+            "title": ["Verified battery heating article"],
+            "container-title": ["Journal of Battery Research"],
+            "ISSN": ["1234-5678"],
+            "type": "journal-article",
+        }}
+
+        def fake_get(url, headers):
+            payload = openalex if "openalex.org" in url else crossref
+            return 200, {"content-type": "application/json"}, json.dumps(payload).encode()
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"],
+                limit=1,
+                per_page=1,
+                max_pages=1,
+                pool=self.pool,
+                strict_only=False,
+                http_get=fake_get,
+                checkpoint_root=Path(directory),
+                source_report=report,
+            )
+        self.assertEqual(1, len(records))
+        self.assertFalse(errors)
+        status = next(item for item in report.records() if item["source"] == "Crossref")
+        self.assertEqual(1, status["hits"])
+        self.assertEqual(0, status["unique_additions"])
+        self.assertFalse(status["fallback_used"])
+
+    def test_crossref_metadata_verification_respects_unique_doi_cap(self):
+        openalex = {
+            "results": [
+                {
+                    "id": f"https://openalex.org/W{index}",
+                    "title": f"Battery heating article {index}",
+                    "doi": f"https://doi.org/10.1234/capped-{index}",
+                    "type": "article",
+                    "primary_location": {
+                        "source": {
+                            "display_name": "Journal of Battery Research",
+                            "issn": ["1234-5678"],
+                        }
+                    },
+                }
+                for index in range(4)
+            ]
+        }
+        crossref_calls = []
+
+        def fake_get(url, headers):
+            if "openalex.org" in url:
+                payload = openalex
+            else:
+                crossref_calls.append(url)
+                doi = urllib.parse.unquote(url.rsplit("/", 1)[-1])
+                payload = {
+                    "message": {
+                        "DOI": doi,
+                        "title": [f"Verified {doi}"],
+                        "container-title": ["Journal of Battery Research"],
+                        "ISSN": ["1234-5678"],
+                        "type": "journal-article",
+                    }
+                }
+            return (
+                200,
+                {"content-type": "application/json"},
+                json.dumps(payload).encode(),
+            )
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"],
+                limit=4,
+                per_page=4,
+                max_pages=1,
+                pool=self.pool,
+                strict_only=False,
+                http_get=fake_get,
+                checkpoint_root=Path(directory),
+                source_report=report,
+                crossref_verification_limit=2,
+            )
+
+        self.assertEqual(4, len(records))
+        self.assertFalse(errors)
+        self.assertEqual(2, len(crossref_calls))
+        status = next(
+            item for item in report.records() if item["source"] == "Crossref"
+        )
+        self.assertEqual(2, status["hits"])
+        self.assertEqual(0, status["unique_additions"])
+
+    def test_source_runtime_policy_limits_preflight_to_enabled_always_sources(self):
+        protocol = {
+            "protocol_version": finder.search_protocol.PROTOCOL_VERSION,
+            "source_roles": [
+                {
+                    "source": "OpenAlex",
+                    "role": "discovery",
+                    "availability_hint": "enabled",
+                    "activation": "always",
+                },
+                {
+                    "source": "Crossref",
+                    "role": "metadata-verification",
+                    "availability_hint": "not-configured",
+                    "activation": "always",
+                },
+                {
+                    "source": "Crossref",
+                    "role": "fallback-discovery",
+                    "availability_hint": "enabled",
+                    "activation": "on-discovery-failure",
+                },
+                {
+                    "source": "Semantic Scholar",
+                    "role": "discovery",
+                    "availability_hint": "skipped",
+                    "activation": "when-requested",
+                },
+            ],
+        }
+        policy = finder._runtime_source_policy(protocol)
+        endpoints = finder._preflight_endpoints_for_policy(policy)
+        calls = []
+
+        class FakeHttp:
+            def get(self, url, headers):
+                calls.append(url)
+                return 200, {"content-type": "application/json"}, json.dumps({"results": []}).encode()
+
+        finder.preflight_sources(http=FakeHttp(), endpoints=endpoints)
+
+        self.assertTrue(policy["openalex_discovery"])
+        self.assertFalse(policy["crossref_verification"])
+        self.assertTrue(policy["crossref_fallback"])
+        self.assertFalse(policy["semantic_scholar"])
+        self.assertEqual(1, len(calls))
+        self.assertIn("openalex.org", calls[0])
+
+    def test_quick_crossref_fallback_is_dormant_until_openalex_failure(self):
+        draft = finder.search_protocol.normalize_intake(
+            {
+                "mode": "quick",
+                "research_question": "lithium-ion battery thermal management",
+            }
+        )
+        fallback = next(
+            item
+            for item in draft["source_roles"]
+            if item["source"] == "Crossref"
+            and item["role"] == "fallback-discovery"
+        )
+        self.assertEqual("skipped", fallback["availability_hint"])
+        self.assertEqual("on-discovery-failure", fallback["activation"])
+
+        policy = finder._runtime_source_policy(draft)
+
+        self.assertTrue(policy["crossref_fallback"])
+
+    def test_paginated_search_does_not_call_disabled_sources(self):
+        calls = []
+
+        def fake_get(url, headers):
+            calls.append(url)
+            raise AssertionError(f"disabled source was requested: {url}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = finder.SourceRunReport()
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"],
+                limit=1,
+                per_page=1,
+                max_pages=1,
+                pool=self.pool,
+                strict_only=False,
+                http_get=fake_get,
+                checkpoint_root=Path(directory),
+                source_report=report,
+                use_openalex=False,
+                use_crossref_verification=False,
+                use_crossref_fallback=False,
+                use_semantic_scholar=False,
+                fallback_on_empty_discovery=False,
+            )
+
+        self.assertEqual([], records)
+        self.assertEqual([], errors)
+        self.assertEqual([], calls)
+        crossref = next(
+            item for item in report.records() if item["source"] == "Crossref"
+        )
+        self.assertEqual("not-configured", crossref["status"])
+
+    def test_crossref_fallback_does_not_run_after_successful_zero_result(self):
+        calls = []
+
+        def fake_get(url, headers):
+            calls.append(url)
+            if "openalex.org" in url:
+                return 200, {"content-type": "application/json"}, b'{"results": []}'
+            raise AssertionError(f"zero results must not activate Crossref fallback: {url}")
+
+        with tempfile.TemporaryDirectory() as directory:
+            records, errors, _ = finder.search_records_paginated(
+                ["battery heating"],
+                limit=1,
+                per_page=1,
+                max_pages=1,
+                pool=self.pool,
+                strict_only=False,
+                http_get=fake_get,
+                checkpoint_root=Path(directory),
+                source_report=finder.SourceRunReport(),
+                use_openalex=True,
+                use_crossref_verification=False,
+                use_crossref_fallback=True,
+                use_semantic_scholar=False,
+                fallback_on_empty_discovery=False,
+            )
+
+        self.assertEqual([], records)
+        self.assertEqual([], errors)
+        self.assertEqual(1, len(calls))
+        self.assertIn("openalex.org", calls[0])
+
     def test_download_url_rejects_credentials_and_private_hosts(self):
         with self.assertRaises(ValueError):
             finder.validate_download_url("https://user:secret@example.test/paper.pdf")
@@ -282,6 +621,37 @@ class FinderTests(unittest.TestCase):
             self.assertEqual(queue[0]["status"], "failed")
             self.assertFalse((root / "out" / "papers" / "paper-bad.pdf").exists())
 
+    def test_target_doi_in_wrong_pdf_references_is_not_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            row = finder.default_record()
+            row.update(
+                record_id="paper-wrong",
+                title="Target battery heating experiment",
+                doi="10.1234/target",
+                journal="Journal of Battery Research",
+                screening_decision="included",
+                oa_status="open",
+                pdf_url="https://example.test/wrong.pdf",
+            )
+            ledger = root / "input.csv"
+            finder.write_csv(ledger, finder.LEDGER_FIELDS, [row])
+            wrong = (
+                b"%PDF-1.7\n10.9999/unrelated\nUnrelated thermal management paper\n"
+                + b"x" * 2048
+                + b"\nReferences\nhttps://doi.org/10.1234/target\n"
+            )
+
+            def fake_get(url, headers):
+                return 200, {"content-type": "application/pdf"}, wrong
+
+            output, queue = finder.download_records(
+                ledger, root / "out", http_get=fake_get
+            )
+            self.assertEqual("download-failed", output[0]["full_text_status"])
+            self.assertEqual("failed", queue[0]["status"])
+            self.assertFalse((root / "out" / "papers" / "paper-wrong.pdf").exists())
+
     def test_validate_detects_duplicate(self):
         with tempfile.TemporaryDirectory() as tmp:
             ledger = Path(tmp) / "ledger.csv"
@@ -295,11 +665,40 @@ class FinderTests(unittest.TestCase):
             self.assertFalse(report["valid"])
             self.assertTrue(any("duplicate" in issue["issue"] for issue in report["issues"]))
 
+    def test_completion_summary_does_not_describe_source_failure_as_limit_reached(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            finder.write_researcher_completion_summary(
+                output,
+                records=[],
+                source_entries=[
+                    {
+                        "source": "OpenAlex",
+                        "status": "failed",
+                        "role": "discovery",
+                        "hits": 0,
+                        "unique_additions": 0,
+                    }
+                ],
+                protocol_document={
+                    "source_strategy": "quick",
+                    "coverage_claim": "快速摸底，不代表系统查全",
+                    "journal_scope": {"candidate_label": "宽范围检索"},
+                },
+                completion={"state": "failed"},
+                errors=[{"source": "OpenAlex", "error": "temporary failure"}],
+            )
+
+            summary = (output / "05-tryout-feedback.md").read_text(encoding="utf-8")
+
+        self.assertIn("来源失败不代表检索结果为零", summary)
+        self.assertNotIn("已达到已确认的快速检索", summary)
+
     def test_run_offline_fixture_writes_fixed_outputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             output = Path(tmp) / "result"
             status = finder.main([
-                "run", "--query", "battery heating", "--offline-fixture", str(FIXTURES / "openalex.json"),
+                "run", "--query", "battery heating", "--confirm-scope", "--offline-fixture", str(FIXTURES / "openalex.json"),
                 "--journal-profile", str(FIXTURES / "journal-pool.csv"),
                 "--warning-profile", str(FIXTURES / "warning-profile.csv"),
                 "--from-year", "2024", "--to-year", "2025", "--skip-download", "--output-dir", str(output),
@@ -320,12 +719,25 @@ class FinderTests(unittest.TestCase):
             self.assertEqual("confirmed", protocol["status"])
             self.assertEqual(protocol["protocol_id"], state["protocol_id"])
 
+    def test_legacy_quick_without_confirmation_only_writes_draft(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "result"
+            status = finder.main([
+                "run", "--query", "low-temperature lithium-ion battery heating",
+                "--output-dir", str(output),
+            ])
+            self.assertEqual(0, status)
+            protocol = json.loads((output / "search-protocol.json").read_text(encoding="utf-8"))
+            self.assertEqual("draft", protocol["status"])
+            self.assertFalse((output / "02-paper-ledger.csv").exists())
+            self.assertFalse((output / "checkpoints").exists())
+
     def test_review_decisions_are_applied_with_protocol_audit(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             output = root / "result"
             status = finder.main([
-                "run", "--query", "battery heating",
+                "run", "--query", "battery heating", "--confirm-scope",
                 "--offline-fixture", str(FIXTURES / "openalex.json"),
                 "--journal-profile", str(FIXTURES / "journal-pool.csv"),
                 "--warning-profile", str(FIXTURES / "warning-profile.csv"),

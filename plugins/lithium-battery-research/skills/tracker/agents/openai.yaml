@@ -1,4 +1,4 @@
 interface:
-  display_name: "Lithium Battery Tracker"
-  short_description: "Track new lithium-battery Research Articles over time"
-  default_prompt: "Use $tracker to update my lithium-battery literature ledger and produce a weekly or monthly delta report."
+  display_name: "Lithium Battery Radar"
+  short_description: "持续筛选并整理锂电池研究新文献"
+  default_prompt: "Use $tracker as Lithium Battery Radar / 文献雷达 to update my monitoring state and produce a Chinese research digest."

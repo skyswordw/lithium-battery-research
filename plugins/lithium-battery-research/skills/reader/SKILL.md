@@ -1,68 +1,47 @@
 ---
 name: reader
-description: Read and compare lithium-battery Research Articles from Finder ledgers and available PDFs with traceable evidence. Use when Codex needs to extract methods, models, inputs and outputs, objectives, computation, data, evidence, contributions, or limitations from full papers; distinguish metadata, abstract, and full-text support; or build a cross-paper synthesis without inventing claims. Do not use when only discovery, screening, downloading, or citation formatting is needed.
+description: Read and compare lithium-battery Research Articles from Finder ledgers and supplied sources with traceable evidence, canonical source maps, structured battery context, and optional paragraph-level bilingual views. Use for full-paper interpretation, methods or model extraction, quantitative outcomes, evidence maturity, applicability boundaries, or cross-paper comparison. Do not use for discovery, downloading, or citation formatting alone.
 ---
 
-# Reader
+# Reader Router
 
-Analyze supplied Research Articles with a fixed evidence framework. Treat missing or inaccessible text as a gap, never as permission to infer.
+Reader has one Skill and one backend: [scripts/reader.py](scripts/reader.py). This file only routes the requested reading task and source format. Do not implement PDF extraction or OCR here.
 
-Accept Finder `schema_version=2.0` ledgers and unversioned legacy v0.1 ledgers at the input boundary. Reject unknown versioned ledgers rather than guessing their fields. Use Downloader's validated `papers/` workspace when Finder has only access tasks.
+## Route The Request
 
-## Prepare The Workspace
+1. Read [manifest.yaml](manifest.yaml).
+2. Load every `always_load` entry.
+3. Select one `reading_task`: `structured` (default), `bilingual`, `combined`, or `comparison`.
+4. Select the applicable `source_format`: `pdf-text` (default), `scanned-pdf`, `html`, `doi-arxiv`, or `pasted-text`. A DOI/arXiv source may route again after resolution.
+5. Load only the fragments selected by those axes. Load on-demand references when their condition applies.
 
-Read [evidence-policy.md](references/evidence-policy.md) before interpreting a paper. Read [output-contract.md](references/output-contract.md) before editing records.
+The pinned Nature Reader material supplies source routing, source-map-first reading, OCR draft semantics, figure placement, grounding, output, and terminology guidance. The local task fragment and evidence contract take precedence where lithium-battery schema fields or Finder/Downloader boundaries are more specific.
 
-From a Finder output directory, run:
+## Prepare, Render, Validate
+
+Finder handoff still requires explicit Reader consent. Downloader mappings and repeated manual `--pdf` inputs remain supported.
 
 ```bash
 python3 scripts/reader.py prepare \
   --finder-dir <finder-output-dir> \
+  --download-mapping <download-output-dir>/download-mapping.csv \
+  --task structured \
+  --source-format pdf-text \
   --output-dir <reader-output-dir>
-```
 
-Use repeated `--pdf <path>` values to add user-supplied papers. Preparation does not copy or alter PDFs. It creates one structured JSON record per paper under `records/`.
-
-## Read Each Paper
-
-Inspect the actual PDF and fill its JSON record. For every scientific claim:
-
-1. write only what the inspected source supports;
-2. assign `abstract` or `full_text` evidence scope;
-3. provide a section, page, figure, table, or supplement locator;
-4. distinguish direct, inferred, and contradictory support;
-5. record uncertainty in `unknowns` instead of completing gaps from domain knowledge.
-
-Cover these dimensions in order:
-
-```text
-Problem -> Representation -> Input/Output -> Objective -> Computation
--> Data -> Evidence -> Delta -> Limitation
-```
-
-Metadata may establish title, DOI, journal, or year. It cannot support a scientific finding. Abstract-only evidence must remain labeled and must not be described as full-text verification.
-
-## Render And Validate
-
-Render paper notes, the evidence ledger, synthesis, and human-check list:
-
-```bash
 python3 scripts/reader.py render --output-dir <reader-output-dir>
-```
-
-Fill `synthesis.json` only with claim IDs already present in the paper records, then render again. Validate the completed workspace:
-
-```bash
 python3 scripts/reader.py validate --output-dir <reader-output-dir>
 ```
 
-Use `--allow-incomplete` only during an active reading pass. Do not present incomplete output as a finished analysis.
+New workspaces use Reader schema `1.1`. Existing `1.0` records and syntheses remain readable. Use `--allow-incomplete` only during an active reading pass.
 
-## Quality Gates
+## Non-Negotiable Gates
 
-- Every completed paper covers all nine dimensions, including explicit unknowns or non-reporting.
-- Every scientific claim has a non-metadata evidence scope and a source locator.
-- Inferred claims are labeled and never assigned high confidence.
-- Cross-paper statements cite existing claim IDs; disagreement remains visible.
-- Missing, invalid, or inaccessible PDFs remain blocked in `04-human-check.md`.
-- The final response states which papers were full-text verified, abstract-only, partial, or blocked.
+- Treat absent or inaccessible text as missing evidence.
+- Keep one canonical `source_map` per record with stable `S`, `C`, `F`, and `T` IDs.
+- Keep record IDs, source-map block IDs, JSON field paths, local paths, and internal filenames out of the default researcher view. Present evidence locations as paper title plus human-readable section, page, figure, or table; expose machine locators only when the user asks for an audit or exact trace.
+- Link reported and derived domain values to source IDs; derived values include a formula.
+- Do not rank papers whose conditions are not fully comparable.
+- In every comparison view, include a short material-availability section that names abstract-only, image-only/OCR-limited, missing, or unavailable inputs and states what each limitation prevents Reader from concluding. For a multi-record source bundle, inventory every supplied record, including records without the requested measurement; do not silently narrow the availability check to the records with target values.
+- For bilingual or combined tasks, keep paragraph-level `Original` / `Chinese` pairs and bilingual captions, with figures near first substantive mention.
+- Report manual OCR, crop, figure-placement, and incomplete-translation checks instead of inventing backend results.

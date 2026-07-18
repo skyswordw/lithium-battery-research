@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/lithium-battery-research/source-policies.schema.json",
+  "title": "Finder source strategies",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "strategies"],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "strategies": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quick", "enhanced", "systematic"],
+      "properties": {
+        "quick": {"$ref": "#/$defs/strategy"},
+        "enhanced": {"$ref": "#/$defs/strategy"},
+        "systematic": {"$ref": "#/$defs/strategy"}
+      }
+    }
+  },
+  "$defs": {
+    "strategy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["coverage_claim", "sources"],
+      "properties": {
+        "coverage_claim": {"type": "string", "minLength": 1},
+        "sources": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/source"}
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source", "tier", "role", "required", "default_availability",
+        "activation", "counts_discovery_contribution"
+      ],
+      "properties": {
+        "source": {"type": "string", "minLength": 1},
+        "tier": {"enum": ["T1", "T2", "T3", "manual"]},
+        "role": {
+          "enum": [
+            "discovery", "metadata-verification", "fallback-discovery",
+            "citation-expansion", "import", "manual-access"
+          ]
+        },
+        "required": {"type": "boolean"},
+        "default_availability": {
+          "enum": ["enabled", "skipped", "not-configured", "not-provided"]
+        },
+        "activation": {
+          "enum": ["always", "on-discovery-failure", "when-requested", "when-provided"]
+        },
+        "counts_discovery_contribution": {"type": "boolean"}
+      }
+    }
+  }
+}

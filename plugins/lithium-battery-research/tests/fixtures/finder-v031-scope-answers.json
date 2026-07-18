@@ -1,0 +1,23 @@
+{
+  "answers": {
+    "object-system": [
+      "battery pack"
+    ],
+    "intervention-mechanism": [
+      "internal heating"
+    ],
+    "outcome": [
+      "heating rate",
+      "energy consumption"
+    ],
+    "evidence-requirement": [
+      "experimental validation required"
+    ],
+    "exclusions": [
+      "Review",
+      "Perspective",
+      "Conference Paper",
+      "simulation only"
+    ]
+  }
+}

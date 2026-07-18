@@ -1,0 +1,100 @@
+{
+  "fixture_version": "finder-v0.4.2-enhanced-1",
+  "openalex": {
+    "records": [
+      {
+        "id": "https://openalex.org/W4200000101",
+        "title": "Pulse heating control for lithium-ion battery packs at low temperature",
+        "authors": ["A. Chen", "B. Lee"],
+        "doi": "https://doi.org/10.4242/finder.v042.shared",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2025,
+        "type": "article",
+        "abstract": "This study experimentally evaluates lithium-ion battery low temperature pulse heating in a battery pack. Results show improved heating rate.",
+        "author_keywords": ["lithium-ion battery", "low temperature", "pulse heating"],
+        "concepts": ["battery pack", "internal heating"],
+        "cited_by_count": 20,
+        "is_retracted": false,
+        "oa_status": "closed"
+      },
+      {
+        "id": "https://openalex.org/W4200000102",
+        "title": "Experimental AC heating of LFP battery packs",
+        "authors": ["C. Kim", "D. Singh"],
+        "doi": "https://doi.org/10.4242/finder.v042.openalex-only",
+        "journal": "Journal of Energy Storage",
+        "issn": "2352-152X",
+        "year": 2024,
+        "type": "article",
+        "abstract": "We experimentally validate low temperature AC internal heating for a lithium iron phosphate battery pack and measure heating rate.",
+        "author_keywords": ["LFP battery", "low temperature", "AC heating"],
+        "concepts": ["battery pack", "internal heating"],
+        "cited_by_count": 12,
+        "is_retracted": false,
+        "oa_status": "closed"
+      }
+    ]
+  },
+  "crossref": {
+    "records": [
+      {
+        "DOI": "10.4242/finder.v042.shared",
+        "title": ["Pulse heating control for lithium-ion battery packs at low temperature"],
+        "author": [{"given": "A.", "family": "Chen"}],
+        "container-title": ["Applied Energy"],
+        "ISSN": ["0306-2619"],
+        "published-print": {"date-parts": [[2025]]},
+        "type": "journal-article"
+      },
+      {
+        "DOI": "10.4242/finder.v042.openalex-only",
+        "title": ["Experimental AC heating of LFP battery packs"],
+        "author": [{"given": "C.", "family": "Kim"}],
+        "container-title": ["Journal of Energy Storage"],
+        "ISSN": ["2352-152X"],
+        "published-print": {"date-parts": [[2024]]},
+        "type": "journal-article"
+      },
+      {
+        "DOI": "10.4242/finder.v042.semantic-only",
+        "title": ["Bidirectional current heating for subzero lithium-ion batteries"],
+        "author": [{"given": "E.", "family": "Patel"}],
+        "container-title": ["Applied Thermal Engineering"],
+        "ISSN": ["1359-4311"],
+        "published-print": {"date-parts": [[2026]]},
+        "type": "journal-article"
+      }
+    ]
+  },
+  "semantic_scholar": {
+    "records": [
+      {
+        "paperId": "S2-shared",
+        "title": "Pulse heating control for lithium-ion battery packs at low temperature",
+        "abstract": "This study experimentally evaluates lithium-ion battery low temperature pulse heating in a battery pack.",
+        "authors": [{"name": "A. Chen"}, {"name": "B. Lee"}],
+        "year": 2025,
+        "venue": "Applied Energy",
+        "journal": {"name": "Applied Energy"},
+        "externalIds": {"DOI": "10.4242/finder.v042.shared"},
+        "publicationTypes": ["Research Article"],
+        "citationCount": 21,
+        "openAccessPdf": null
+      },
+      {
+        "paperId": "S2-independent",
+        "title": "Bidirectional current heating for subzero lithium-ion batteries",
+        "abstract": "We experimentally validate low temperature internal heating for a lithium-ion battery pack and report heating rate.",
+        "authors": [{"name": "E. Patel"}, {"name": "F. Zhao"}],
+        "year": 2026,
+        "venue": "Applied Thermal Engineering",
+        "journal": {"name": "Applied Thermal Engineering"},
+        "externalIds": {"DOI": "10.4242/finder.v042.semantic-only"},
+        "publicationTypes": ["Research Article"],
+        "citationCount": 8,
+        "openAccessPdf": null
+      }
+    ]
+  }
+}

@@ -98,6 +98,9 @@ class TrackerTests(unittest.TestCase):
                 {"source": "OpenAlex", "tier": "T1", "role": "primary", "required": True}
             ],
         })
+        protocol = PROTOCOL_MODULE.confirm_protocol(
+            protocol, choice="defaults", kind="explicit"
+        )
         PROTOCOL_MODULE.save_protocol(path, protocol, require_runnable=True)
         return path
 
@@ -129,11 +132,13 @@ class TrackerTests(unittest.TestCase):
         fixture: Path,
         output: str,
         as_of: str,
+        profile: Path | None = None,
     ) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [
                 sys.executable, str(TRACKER), "run",
                 "--protocol", str(protocol),
+                *(["--profile", str(profile)] if profile else []),
                 "--offline-fixture", str(fixture),
                 "--state-dir", str(self.state),
                 "--output-dir", str(self.root / output),
@@ -145,6 +150,31 @@ class TrackerTests(unittest.TestCase):
             capture_output=True,
             check=False,
         )
+
+    def plan_profile(self, protocol: Path, output: str = "profile") -> Path:
+        output_dir = self.root / output
+        completed = subprocess.run(
+            [
+                sys.executable, str(TRACKER), "plan",
+                "--protocol", str(protocol),
+                "--output-dir", str(output_dir),
+            ],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(0, completed.returncode, completed.stderr or completed.stdout)
+        return output_dir / "radar-profile.json"
+
+    @staticmethod
+    def confirm_profile(path: Path) -> Path:
+        profile = json.loads(path.read_text(encoding="utf-8"))
+        profile["status"] = "confirmed"
+        path.write_text(
+            json.dumps(profile, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return path
 
     def run_tracker(
         self,
@@ -432,7 +462,7 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(1, len(updated))
         self.assertEqual("Revised battery title", updated[0]["title"])
         weekly = (self.root / "run-2" / "03-weekly-report.md").read_text(encoding="utf-8")
-        self.assertIn("Updated papers: 1", weekly)
+        self.assertIn("更新文献：1", weekly)
 
     def test_delta_outputs_omit_excluded_records_but_state_keeps_them(self) -> None:
         included = self.record("Included paper", "10.1000/included")
@@ -501,7 +531,11 @@ class TrackerTests(unittest.TestCase):
         status = json.loads((output / "05-source-status.json").read_text(encoding="utf-8"))
         self.assertEqual("partial", status["overall_status"])
         self.assertEqual(1, len(self.csv_rows(self.state / "paper-ledger.csv")))
-        self.assertIn("rate limited", (output / "03-weekly-report.md").read_text(encoding="utf-8"))
+        weekly = (output / "03-weekly-report.md").read_text(encoding="utf-8")
+        self.assertIn("rate limited", weekly)
+        self.assertIn("来源失败不等于零结果；既有记录已保留", weekly)
+        index = (output / "index.md").read_text(encoding="utf-8")
+        self.assertIn("来源失败不等于零结果；既有记录已保留", index)
 
     def test_total_finder_failure_preserves_prior_ledger(self) -> None:
         first = self.ledger("first.csv", [self.record("Prior paper", "10.1000/prior")])
@@ -535,6 +569,144 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(1, len(self.csv_rows(self.state / "paper-ledger.csv")))
         status = json.loads((output / "05-source-status.json").read_text(encoding="utf-8"))
         self.assertEqual("failed", status["overall_status"])
+
+    def test_plan_is_deterministic_and_contains_neutral_profile_defaults(self) -> None:
+        protocol = self.protocol()
+        first = self.plan_profile(protocol, "plan-a")
+        second = self.plan_profile(protocol, "plan-b")
+        self.assertEqual(first.read_bytes(), second.read_bytes())
+        profile = json.loads(first.read_text(encoding="utf-8"))
+        self.assertEqual("draft", profile["status"])
+        self.assertEqual("Lithium Battery Radar / 文献雷达", profile["display_name"])
+        self.assertEqual(30, profile["candidate_limit"])
+        self.assertEqual(5, profile["digest_limit"])
+        self.assertEqual("weekly", profile["cadence"])
+        self.assertTrue(profile["delivery"]["raw_only"])
+        self.assertFalse(profile["delivery"]["external_messaging"])
+        self.assertEqual(TRACKER_MODULE.SCORE_CAPS, profile["priority_rules"]["score_caps"])
+
+    def test_confirmed_profile_binds_state_and_mismatch_is_non_mutating(self) -> None:
+        protocol = self.protocol()
+        profile = self.confirm_profile(self.plan_profile(protocol))
+        fixture = self.protocol_fixture(
+            "profile-fixture.json", "10.1000/profile-bound",
+            "Low-temperature lithium-ion battery heating system",
+        )
+        first = self.run_protocol_tracker(
+            protocol, fixture, "profile-run", "2026-07-10", profile
+        )
+        self.assertEqual(0, first.returncode, first.stderr or first.stdout)
+        state_path = self.state / "tracker-state.json"
+        ledger_path = self.state / "paper-ledger.csv"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        configured = json.loads(profile.read_text(encoding="utf-8"))
+        self.assertEqual(configured["profile_id"], state["radar_profile_id"])
+        self.assertEqual(TRACKER_MODULE.profile_hash(configured), state["radar_profile_sha256"])
+        state_bytes = state_path.read_bytes()
+        ledger_bytes = ledger_path.read_bytes()
+
+        configured["cadence"] = "daily"
+        profile.write_text(
+            json.dumps(configured, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        rejected_output = self.root / "profile-rejected"
+        rejected = self.run_protocol_tracker(
+            protocol, fixture, rejected_output.name, "2026-07-11", profile
+        )
+        self.assertNotEqual(0, rejected.returncode)
+        self.assertIn("different radar profile", rejected.stderr)
+        self.assertEqual(state_bytes, state_path.read_bytes())
+        self.assertEqual(ledger_bytes, ledger_path.read_bytes())
+        self.assertFalse(rejected_output.exists())
+
+    def test_internal_priority_caps_and_recalculates_total(self) -> None:
+        record = self.record("Battery pack system safety improves by 25%", "10.1000/scored")
+        record.update(
+            relevance_score="9",
+            seed_similarity="4",
+            evidence_level="abstract",
+            abstract=(
+                "We experimentally evaluate a battery pack thermal control system at 25 °C. "
+                "Results show a 25% improvement over the baseline after 100 cycles."
+            ),
+            quality_status="clear",
+            publication_status="normal",
+        )
+        score = TRACKER_MODULE.score_record(record)
+        self.assertEqual(
+            TRACKER_MODULE.SCORE_CAPS,
+            {name: cap for name, cap in TRACKER_MODULE.SCORE_CAPS.items()},
+        )
+        for name, value in score["dimensions"].items():
+            self.assertGreaterEqual(value, 0)
+            self.assertLessEqual(value, TRACKER_MODULE.SCORE_CAPS[name])
+        self.assertEqual(sum(score["dimensions"].values()), score["total"])
+        self.assertIsInstance(score["total"], int)
+
+    def test_journal_tier_and_venue_do_not_change_priority(self) -> None:
+        record = self.record("Battery diagnostic method", "10.1000/journal-neutral")
+        record.update(
+            relevance_score="0.8",
+            abstract="A diagnostic method evaluates battery safety over 50 cycles.",
+            seed_similarity="0.3",
+        )
+        prestigious = dict(record, journal="Prestigious Journal", pool_tier="strict", candidate_zone="zone-1")
+        unknown = dict(record, journal="Unknown Journal", pool_tier="outside-pool", candidate_zone="")
+        self.assertEqual(
+            TRACKER_MODULE.score_record(prestigious),
+            TRACKER_MODULE.score_record(unknown),
+        )
+
+    def test_metadata_only_card_does_not_assert_scientific_results(self) -> None:
+        record = self.record("Metadata-only battery claim", "10.1000/metadata")
+        record.update(abstract="", evidence_level="metadata")
+        card = "\n".join(TRACKER_MODULE.radar_card(record, None))
+        self.assertIn("阅读深度：仅元数据", card)
+        self.assertIn("元数据不能支持科学结果陈述", card)
+        self.assertNotIn("摘要层面支持", card)
+
+    def test_index_is_researcher_facing_and_does_not_trigger_downstream(self) -> None:
+        protocol = self.protocol()
+        profile = self.confirm_profile(self.plan_profile(protocol))
+        record = self.record(
+            "Low-temperature lithium-ion battery heating experiment",
+            "10.1000/index-paper",
+        )
+        record.update(
+            topic_relevance="high",
+            relevance_score="0.9",
+            matched_topic_groups="battery; thermal",
+        )
+        ledger = self.ledger("index-ledger.csv", [record])
+        self.run_tracker(
+            ledger, "index-run", "2026-07-12", extra=["--profile", str(profile)]
+        )
+        index = (self.root / "index-run" / "index.md").read_text(encoding="utf-8")
+        for label in ("优先级", "相关性", "路线 / 系统层级", "方法", "确认结果", "阅读深度", "局限", "下一步"):
+            self.assertIn(label, index)
+        self.assertIn("元数据不能支持科学结果陈述", index)
+        self.assertIn("不自动下载全文、不自动调用阅读工具", index)
+        self.assertNotIn("Protocol", index)
+        self.assertNotIn("hash", index.casefold())
+
+    def test_source_failure_index_does_not_claim_zero_results(self) -> None:
+        index = TRACKER_MODULE.render_radar_index(
+            TRACKER_MODULE.dt.date(2026, 7, 15), [], [],
+            {"overall_status": "failed", "entries": []}, None,
+        )
+        self.assertIn("已确认候选：0 篇", index)
+        self.assertIn("无法完整判断是否存在新增或更新", index)
+        self.assertNotIn("本轮候选：0 篇", index)
+        self.assertNotIn("本轮来源正常", index)
+
+    def test_legacy_profileless_run_remains_compatible(self) -> None:
+        ledger = self.ledger("legacy.csv", [self.record("Legacy run", "10.1000/legacy")])
+        self.run_tracker(ledger, "legacy-run", "2026-07-01")
+        state = json.loads((self.state / "tracker-state.json").read_text(encoding="utf-8"))
+        self.assertNotIn("radar_profile_id", state)
+        self.assertTrue((self.root / "legacy-run" / "index.md").is_file())
+        self.assertEqual(0, len(state.get("protocol_id", "")))
 
     def test_validate_accepts_complete_state_and_outputs(self) -> None:
         ledger = self.ledger("initial.csv", [self.record("Validation paper", "10.1000/valid")])

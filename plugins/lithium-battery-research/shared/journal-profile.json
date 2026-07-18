@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.1",
+  "profile_id": "lithium-battery-neutral-journals",
+  "profile_version": "2025.2",
+  "as_of": "2025-12-31",
+  "review_due": "2026-12-31",
+  "supersedes": "lithium-battery-neutral-journals-2025",
+  "journal_pool_file": "journal-pool-2025.2.csv",
+  "candidate_label": "Bundled journal set (ranking guidance only)",
+  "filter_mode": "ranking-only",
+  "review_status": "unreviewed",
+  "pending_count": 0,
+  "expected_counts": {
+    "default": 51,
+    "preferred": 0,
+    "active_total": 51
+  },
+  "provenance": {
+    "kind": "bundled-flattening",
+    "base_profile_hash": "sha256:2af0a790639d2d2e56becdace5051327cc305c56116983cff2b07694899c979a"
+  },
+  "profile_hash": "sha256:09250241caa5af7500221126576639c1e396a3a9a8ee9e99e097544799c61b3a"
+}

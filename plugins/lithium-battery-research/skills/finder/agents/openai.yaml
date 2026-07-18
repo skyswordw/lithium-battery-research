@@ -1,6 +1,6 @@
 interface:
-  display_name: "Lithium Battery Finder"
-  short_description: "Run reproducible lithium-battery paper searches"
-  default_prompt: "Use $finder to confirm my scope, find and screen lithium-battery Research Articles, and explain source failures or missed seed papers."
+  display_name: "Lithium Battery Research Finder"
+  short_description: "Turn battery questions into confirmed searches"
+  default_prompt: "Use $finder to draft my lithium-battery research scope, journal range, source coverage, and expected effort, then wait for confirmation before searching."
 policy:
   allow_implicit_invocation: true

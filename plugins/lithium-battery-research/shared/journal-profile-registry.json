@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "default": {
+    "profile_id": "lithium-battery-neutral-journals",
+    "profile_version": "2025.2",
+    "profile_hash": "sha256:09250241caa5af7500221126576639c1e396a3a9a8ee9e99e097544799c61b3a"
+  },
+  "profiles": [
+    {
+      "profile_id": "lithium-battery-neutral-journals-2025",
+      "profile_version": "2025.1",
+      "profile_hash": "sha256:2af0a790639d2d2e56becdace5051327cc305c56116983cff2b07694899c979a",
+      "descriptor_file": "journal-profile-2025.1.json"
+    },
+    {
+      "profile_id": "lithium-battery-neutral-journals",
+      "profile_version": "2025.2",
+      "profile_hash": "sha256:09250241caa5af7500221126576639c1e396a3a9a8ee9e99e097544799c61b3a",
+      "descriptor_file": "journal-profile.json"
+    }
+  ]
+}

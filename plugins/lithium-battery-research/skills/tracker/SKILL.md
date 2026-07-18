@@ -1,44 +1,60 @@
 ---
 name: tracker
-description: Track new and changed lithium-battery Research Articles across repeated public OpenAlex/Crossref searches or imported Finder-compatible results. Use for incremental literature monitoring, deduplication against a prior paper ledger, deterministic tracking state, source-failure-aware updates, and weekly or monthly delta reports. Do not use for CNKI, credentialed retrieval, full-paper analysis, or manuscript writing.
+description: Run Lithium Battery Radar / 文献雷达 for deterministic, profile-bound monitoring of new and changed lithium-battery Research Articles, source-failure-aware candidate ranking, and Chinese research digests. Use for recurring public Finder searches or Finder-compatible snapshots. Do not use for automatic full-text reading, downloading, external messaging, or unapproved scheduling.
 ---
 
-# Tracker
+# Lithium Battery Radar / 文献雷达
 
-Maintain an append-preserving literature ledger and report only what is new or materially changed.
+Maintain append-preserving literature state and turn each Finder delta into a small, evidence-calibrated research digest.
 
-## Reuse Finder
+## Load The Workflow
 
-Use Finder for public discovery, imports, journal-pool screening, warning-list exclusion, and within-run deduplication. Tracker passes a confirmed Search Protocol 1.0 to `../finder/scripts/finder.py` unchanged and does not reimplement its queries or policies.
+1. Read [manifest.yaml](manifest.yaml).
+2. Read every file under `always_load`.
+3. Load on-demand references for planning, ranking, scheduling, or provenance questions.
 
-Read [state-and-output-contract.md](references/state-and-output-contract.md) before changing an existing tracker state.
+Finder owns discovery, journal-scope screening, warning-list exclusion, and within-run deduplication. Radar passes a confirmed Finder Search Protocol to `../finder/scripts/finder.py` unchanged. It does not reconstruct searches or treat a journal tier as scientific evidence.
+
+## Plan A Radar
+
+Create a deterministic draft from a confirmed Finder protocol:
+
+```bash
+python3 scripts/tracker.py plan \
+  --protocol <finder-output>/search-protocol.json \
+  --output-dir <radar-config-dir>
+```
+
+Review `radar-profile.json`, especially topic routes, system levels, cadence, lookback, engineering terms, and delivery. Change `status` from `draft` to `confirmed` only after the user accepts it. The draft defaults to 30 candidates and a five-paper digest.
 
 ## Run An Update
-
-Resolve paths from this skill directory. Set `--as-of` explicitly for reproducible scheduled runs.
 
 ```bash
 python3 scripts/tracker.py run \
   --protocol <finder-output>/search-protocol.json \
+  --profile <radar-config-dir>/radar-profile.json \
   --state-dir <persistent-state-dir> \
   --output-dir <this-run-output-dir> \
-  --as-of 2026-07-13
+  --as-of 2026-07-15
 ```
 
-Use legacy `--query` or repeated `--input` values only for v0.2-compatible tracking runs. Protocol mode rejects scientific CLI overrides. To track an already completed Finder run without searching again, use `--current-ledger <finder-output>/02-paper-ledger.csv` by itself.
+Radar binds a confirmed profile and Finder protocol identity to non-empty state. A later identity mismatch stops before discovery, output creation, or state mutation. Use a new state directory for a changed research boundary. Profile-less `run` and `validate` remain available for legacy workflows, including `--query`, repeated `--input`, and `--current-ledger`.
 
-The persistent state records `protocol_id` and the confirmed protocol hash, but contains no credentials or raw research-question text. Never add CNKI, browser sessions, cookies, API keys, or institutional login state. Use Downloader when full-text access is required.
+The run preserves the existing `00`-`05` artifacts and adds researcher-facing `index.md`. The index uses Chinese research language, integer priority bands and reasons, reading-depth labels, limitations, and next steps. Metadata-only records never assert a scientific result.
 
-## Interpret Results
+## Boundaries
 
-- `01-new-papers.csv` contains records not matched in the prior state.
-- `02-updated-papers.csv` contains prior included records whose stable metadata fingerprint changed, including changes that now require human review.
-- Weekly and monthly reports include changes accumulated in the corresponding state window, not only the latest run.
-- DOI is the primary identity. Without a DOI, use normalized title plus first author.
-- A failed source does not remove prior records. Tracker reads Finder's v2 source-status artifact; inspect `05-source-status.json` before treating a quiet report as evidence that no papers appeared.
-- Ranking labels remain configured 2025 CAS major-zone candidates, not official institutional verification.
+- Radar ranks metadata already supplied by Finder; it never automatically invokes Reader or Downloader.
+- Identify every new, updated, retracted, or warning-changed paper by its title in researcher-facing output. Keep internal record IDs in CSV/JSON compatibility artifacts; do not use them as the visible paper name or expose them in the default digest.
+- Do not echo local paths, fixture names, internal filenames, JSON field paths, or machine-only status keys in the default digest. Translate status changes into research language and keep machine details in compatibility artifacts.
+- When a digest mentions a citation-count change, journal tier, venue prestige, or an excluded high-attention review, state that the bibliometric signal does not strengthen scientific evidence. Explain exclusion by article type or research scope, not by presumed quality.
+- Metadata-only updates always carry an explicit boundary that methods, performance, and scientific conclusions remain unverified.
+- Output is local Markdown and raw run material only. It does not update a curated knowledge base.
+- No external messaging platform is in scope.
+- Do not automatically create a Codex Automation. Create one only after explicit user authorization. After creation, verify that it is visible in the active environment, run it manually once, and confirm the expected local artifacts and source-failure wording. A create-success response alone is insufficient verification.
+- A failed source is not evidence of zero new papers. Keep prior state and surface the partial or failed status.
 
-Validate both state and run outputs before handing them off:
+Validate both state and run outputs:
 
 ```bash
 python3 scripts/tracker.py validate \

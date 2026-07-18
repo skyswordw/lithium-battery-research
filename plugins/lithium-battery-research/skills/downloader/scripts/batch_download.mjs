@@ -1,0 +1,588 @@
+#!/usr/bin/env node
+// Batch literature downloader for user-authorized browser and open-access routes.
+//
+// Runs the whole chain inside Node + the web-access CDP proxy, so large data
+// (search DOMs, PDF bytes) never enters the agent's context. Only compact
+// per-paper status is printed. This is the token-efficient fast path.
+//
+// Usage:
+//   node batch_download.mjs --topic "<query>" --count 10 --out <dir> [--si]
+//   node batch_download.mjs --dois 10.x/a,10.y/b --out <dir> [--si]
+//   node batch_download.mjs --title "<exact title>" --out <dir> [--open-access]
+//   node batch_download.mjs --pdf-url "https://..." --title "<title>" --out <dir>
+//   node batch_download.mjs --title "<中文题名>" --out <dir> [--cnki-url <entry>] [--cnki-format pdf|any]
+//   required manual gate: --experimental-cdp
+//   options: [--proxy http://127.0.0.1:3456] [--debug] [--legacy-status]
+//
+// Boundaries: uses only the user's already-authenticated browser session.
+// Stops at login, CAPTCHA, robot, WAF, Turnstile, and slider challenges and
+// leaves the browser tab open for the user. It never handles credentials.
+// Main PDF only by default; --si also fetches supplements.
+
+import fs from "node:fs";
+import path from "node:path";
+import {
+  DEFAULT_PROXY,
+  healthCheck,
+  evalJs,
+  newTab,
+  navigate,
+  closeTab,
+  listTargets,
+  click,
+  scroll,
+  waitForComplete,
+  proxyGet,
+} from "./lib/cdp-utils.mjs";
+import { classifyWall, STATUS, isSuccess, mapLegacyStatus } from "./lib/status-codes.mjs";
+import { fetchToFile, fetchAnyToFile } from "./lib/pdf-utils.mjs";
+import {
+  DEFAULT_DISCOVERY_URL,
+  discoveryUrlFromConfig,
+  loadAccessConfig,
+  accessSummary,
+} from "./lib/school-config.mjs";
+import { filenameForPdfUrl, findArxivByTitle } from "./lib/open-access.mjs";
+import { discoverIeeePdfCandidates, ieeeRouteForDoi } from "./lib/ieee.mjs";
+import {
+  STRICT_PUBLISHER_DECISION_TIMEOUT_MS,
+  createDecisionDeadline,
+  handoffStatusForHttpStatus,
+  remainingDecisionMs,
+  shouldKeepTabOpen,
+  strictPublisherFor,
+  strictPublisherHandoff,
+} from "./lib/handoff-policy.mjs";
+import {
+  articleBundleDirectory,
+  downloadWosSupportingInformation,
+  exactArticleTitleMatch,
+  safeArticleTitle,
+  shouldUseCleanWosBundle,
+  wosSearchQuery,
+} from "./lib/wos-supporting-information.mjs";
+import {
+  DEFAULT_CNKI_URL,
+  downloadCnkiTitle,
+  looksChinese,
+} from "./lib/cnki.mjs";
+
+// Core Collection only: journal articles that carry DOIs (avoids Derwent/patent records).
+const WOS = DEFAULT_DISCOVERY_URL;
+
+function parseArgs(argv) {
+  const a = { count: 10, out: ".", si: false, proxy: DEFAULT_PROXY, debug: false, legacyStatus: false };
+  for (let i = 2; i < argv.length; i++) {
+    const k = argv[i];
+    if (k === "--topic") a.topic = argv[++i];
+    else if (k === "--title") a.title = argv[++i];
+    else if (k === "--pdf-url") a.pdfUrl = argv[++i];
+    else if (k === "--open-access") a.openAccess = true;
+    else if (k === "--cnki-url") a.cnkiUrl = argv[++i];
+    else if (k === "--cnki-format") a.cnkiFormat = argv[++i];
+    else if (k === "--dois") a.dois = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
+    else if (k === "--count") a.count = Number(argv[++i]);
+    else if (k === "--out") a.out = argv[++i];
+    else if (k === "--si") a.si = true;
+    else if (k === "--proxy") a.proxy = argv[++i].replace(/\/$/, "");
+    else if (k === "--debug") a.debug = true;
+    else if (k === "--experimental-cdp") a.experimentalCdp = true;
+    else if (k === "--legacy-status") a.legacyStatus = true;
+    else throw new Error("unknown arg " + k);
+  }
+  const modes = [a.topic, a.title, a.pdfUrl, a.dois?.length].filter(Boolean).length;
+  if (modes > 1 && !(a.topic && a.title && modes === 2)) {
+    throw new Error("--topic, --title, --pdf-url, and --dois are mutually exclusive except --topic with --title");
+  }
+  if (a.cnkiFormat && !["pdf", "any"].includes(a.cnkiFormat)) {
+    throw new Error("--cnki-format must be pdf or any");
+  }
+  if (a.topic && a.si && !a.title) {
+    throw new Error("--title is required with --topic --si for exact-title verification");
+  }
+  return a;
+}
+
+function cnkiUrlFromConfig(config, argUrl) {
+  return (
+    argUrl ||
+    config?.discovery?.cnki_url ||
+    config?.discovery?.cnki ||
+    DEFAULT_CNKI_URL
+  );
+}
+
+// --- WoS: search a topic, return the first N full-record URLs ---
+async function wosRecordUrls(proxy, topic, count, debug, discoveryUrl = WOS) {
+  const tabs = await listTargets(proxy);
+  let target = (tabs.find((t) => /webofscience\./i.test(t.url || "")) || {}).targetId;
+  if (target) await navigate(proxy, target, discoveryUrl);
+  else target = (await newTab(proxy, discoveryUrl)).targetId;
+  await waitForComplete(proxy, target);
+  await new Promise((r) => setTimeout(r, 1500));
+  await evalJs(
+    proxy,
+    target,
+    `(()=>{const a=document.querySelector('#onetrust-accept-btn-handler');if(a)a.click();return 1;})()`
+  ).catch(() => {});
+  await evalJs(
+    proxy,
+    target,
+    `(()=>{const i=document.querySelector('#search-option-0');if(!i)return 0;const s=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;s.call(i,${JSON.stringify(topic)});i.dispatchEvent(new Event('input',{bubbles:true}));return 1;})()`
+  );
+  await click(proxy, target, 'button[data-ta="run-search"]');
+  // WoS renders records in shadow DOM + a virtualized list, so we walk shadow roots
+  // and scroll to load more rows until we have enough record links.
+  const collect = `(()=>{const out=new Set();(function w(r){r.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)w(e.shadowRoot);if(e.tagName==='A'&&/\\/full-record\\//.test(e.href||''))out.add(e.href);});})(document);return JSON.stringify([...out]);})()`;
+  let urls = [];
+  let lastInfo = null;
+  for (let i = 0; i < 25; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const inf = await proxyGet(proxy, "/info", { target }, 8000).catch(() => ({}));
+    lastInfo = inf;
+    if (!/\/summary\//.test(inf.url || "")) continue;
+    const found = JSON.parse((await evalJs(proxy, target, collect)) || "[]");
+    if (found.length > urls.length) urls = found;
+    if (urls.length >= count * 2) break;
+    await scroll(proxy, target, "bottom");
+  }
+  if (debug && urls.length === 0) {
+    const html = await evalJs(
+      proxy,
+      target,
+      `document.documentElement.outerHTML.slice(0,5000)`
+    ).catch(() => "");
+    process.stderr.write(`[debug][wos] no records found. url=${lastInfo?.url||'?'} title=${lastInfo?.title||'?'}\n`);
+    process.stderr.write(`[debug][wos] html snippet: ${html.slice(0, 500)}\n`);
+  }
+  return { target, urls: urls.slice(0, count * 3) };
+}
+
+// --- From a WoS full-record page, get the article DOI ---
+async function doiFromRecord(proxy, target, recordUrl) {
+  await navigate(proxy, target, recordUrl);
+  await waitForComplete(proxy, target);
+  await new Promise((r) => setTimeout(r, 1200));
+  const doi = await evalJs(
+    proxy,
+    target,
+    `(()=>{let h='';(function w(r){r.querySelectorAll('*').forEach(e=>{if(e.shadowRoot)w(e.shadowRoot);if(!h&&e.tagName==='A'&&/doi\\.org\\/10\\./.test(e.href||''))h=e.href;});})(document);if(h)return (h.match(/10\\.\\d{4,9}\\/[^\\s"?]+/)||[])[0];const m=(document.body.innerText||'').match(/10\\.\\d{4,9}\\/[^\\s"]+/);return m?m[0]:'';})()`
+  );
+  return (doi || "").replace(/[.,;]+$/, "");
+}
+
+// --- Download main PDF (and optionally SI) for a DOI via the authenticated browser ---
+async function downloadDoi(proxy, doi, outDir, wantSi, debug, { cleanBundle = false, bundleTitle = "" } = {}) {
+  const ieeeRoute = ieeeRouteForDoi(doi);
+  if (ieeeRoute && debug) {
+    process.stderr.write(`[debug][ieee] DOI route -> ${ieeeRoute.targetUrl}\n`);
+  }
+  const decisionStartedAt = Date.now();
+  const deadline = createDecisionDeadline({ startedAt: decisionStartedAt });
+  let strictPublisher = strictPublisherFor({ doi });
+  const tab = (
+    await newTab(
+      proxy,
+      "https://doi.org/" + doi,
+      strictPublisher ? STRICT_PUBLISHER_DECISION_TIMEOUT_MS : undefined
+    )
+  ).targetId;
+  let finalResult = null;
+  const handoff = (details) => {
+    finalResult = strictPublisherHandoff({ doi, publisher: strictPublisher, ...details });
+    return finalResult;
+  };
+  try {
+    let info = await waitForComplete(
+      proxy,
+      tab,
+      strictPublisher
+        ? remainingDecisionMs(deadline)
+        : STRICT_PUBLISHER_DECISION_TIMEOUT_MS
+    );
+    strictPublisher = strictPublisher || strictPublisherFor({ doi, url: info?.url });
+    if (!strictPublisher && info?.ready !== "complete") {
+      info = await waitForComplete(proxy, tab);
+      strictPublisher = strictPublisherFor({ doi, url: info?.url });
+    }
+    if (strictPublisher) {
+      const httpHandoff = handoffStatusForHttpStatus(
+        info?.httpStatus ?? info?.responseStatus ?? info?.status
+      );
+      if (httpHandoff) {
+        return handoff({
+          status: httpHandoff,
+          url: info?.url,
+          reason: `strict publisher returned HTTP ${Number(info?.httpStatus ?? info?.responseStatus ?? info?.status)}`,
+        });
+      }
+      if (!info || remainingDecisionMs(deadline) <= 0) {
+        return handoff({
+          url: info?.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+    }
+    const wall = classifyWall(info.url || "", info.title || "");
+    if (wall) {
+      if (strictPublisher) {
+        return handoff({ status: wall.status, url: info.url, reason: wall.reason });
+      }
+      return handoff({ status: wall.status, url: info.url, reason: wall.reason });
+    }
+    // poll: publisher landings often JS-redirect (e.g. linkinghub -> sciencedirect)
+    // and inject citation_pdf_url late; re-read a few times before giving up.
+    let meta = {};
+    for (let i = 0; i < (strictPublisher ? 20 : 4); i++) {
+      if (strictPublisher && remainingDecisionMs(deadline) <= 0) {
+        return handoff({
+          url: meta.url || info.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+      const pauseMs = strictPublisher
+        ? Math.min(1200, remainingDecisionMs(deadline))
+        : 1200;
+      await new Promise((r) => setTimeout(r, pauseMs));
+      meta = JSON.parse(
+        (await evalJs(
+          proxy,
+          tab,
+          `(()=>{
+        const m=document.querySelector('meta[name=citation_pdf_url]');
+        const citationPdfUrl=m?.content||'';
+        const citationDoi=document.querySelector('meta[name=citation_doi]')?.content||'';
+        const articleId=document.querySelector('meta[name=citation_arnumber]')?.content||(location.pathname.match(/\\/document\\/(\\d+)/)||[])[1]||'';
+        const links=[...document.querySelectorAll('a')].map(a=>a.href||'').filter(h=>/pdf|stamp|\\/document\\/\\d+\\/media/i.test(h)).slice(0,12);
+        const cand=[]; if(citationPdfUrl)cand.push(citationPdfUrl);
+        links.forEach(h=>{if(/\\/pdf|pdfdirect|pdfft|\\.pdf(\\?|$)|\\/doi\\/epdf/i.test(h))cand.push(h);});
+        const articleTitle=document.querySelector('meta[name=citation_title]')?.content||document.querySelector('meta[property="og:title"]')?.content||document.querySelector('h1')?.innerText||'';
+        return JSON.stringify({cand:[...new Set(cand)].slice(0,6),links,citationDoi,citationPdfUrl,articleId,title:document.title||'',articleTitle,url:location.href,body:(document.body.innerText||'').slice(0,160)});
+      })()`,
+          strictPublisher ? Math.max(1, remainingDecisionMs(deadline)) : undefined
+        )) || "{}"
+      );
+      strictPublisher = strictPublisher || strictPublisherFor({ doi, url: meta.url });
+      if (strictPublisher && remainingDecisionMs(deadline) <= 0 && !(meta.cand && meta.cand.length)) {
+        return handoff({
+          url: meta.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+      const w = classifyWall(meta.url || "", meta.title || "", meta.body || "");
+      if (w) {
+        if (strictPublisher) {
+          return handoff({ status: w.status, url: meta.url, reason: w.reason });
+        }
+        return handoff({ status: w.status, url: meta.url, reason: w.reason });
+      }
+      if (meta.cand && meta.cand.length) break;
+    }
+    if (ieeeRoute) {
+      meta.cand = discoverIeeePdfCandidates({
+        doi,
+        pageUrl: meta.url,
+        citationDoi: meta.citationDoi,
+        citationPdfUrl: meta.citationPdfUrl,
+        links: meta.links || meta.cand || [],
+      });
+      if (debug) {
+        process.stderr.write(
+          `[debug][ieee] article=${meta.articleId || "unknown"} candidates=${meta.cand.length}\n`
+        );
+      }
+    }
+    // Publisher quirk: Wiley's citation_pdf_url/epdf opens a viewer, not raw bytes.
+    // The pdfdirect?download=true endpoint returns the actual PDF in the same session.
+    if (/wiley\.com/i.test(meta.url || "") || (meta.cand || []).some((c) => /wiley\.com/i.test(c))) {
+      meta.cand = [
+        `https://onlinelibrary.wiley.com/doi/pdfdirect/${doi}?download=true`,
+        ...(meta.cand || []),
+      ];
+    }
+    // Distinguish WoS-stage "no record" from publisher-stage "no PDF":
+    // if we got here, WoS found the record (we have a doi.org redirect to a
+    // publisher page), so "no PDF candidates" means no_authorized_pdf_found.
+    if (!meta.cand || !meta.cand.length) {
+      if (debug) {
+        process.stderr.write(
+          `[debug][doi] ${doi} no PDF candidates. url=${meta.url||'?'} title=${meta.title||'?'}\n`
+        );
+      }
+      if (strictPublisher) {
+        return handoff({
+          url: meta.url,
+          reason: `no usable PDF candidate within ${STRICT_PUBLISHER_DECISION_TIMEOUT_MS / 1000}s decision window`,
+        });
+      }
+      finalResult = { doi, status: STATUS.NO_AUTHORIZED_PDF_FOUND, url: meta.url };
+      return finalResult;
+    }
+
+    if (cleanBundle && bundleTitle && (!meta.articleTitle || !exactArticleTitleMatch(bundleTitle, meta.articleTitle))) {
+      finalResult = {
+        doi,
+        title: meta.articleTitle || "",
+        status: STATUS.DO_NOT_AUTO_RETRY,
+        url: meta.url,
+        reason: meta.articleTitle
+          ? `WoS title mismatch: expected "${bundleTitle}"`
+          : `WoS title could not be verified: expected "${bundleTitle}"`,
+      };
+      return finalResult;
+    }
+
+    const safe = doi.replace(/[\/:*?"<>|]/g, "_");
+    const articleTitle = bundleTitle || meta.articleTitle || doi;
+    const bundleDir = cleanBundle ? articleBundleDirectory(outDir, articleTitle) : "";
+    const pdfPath = cleanBundle
+      ? path.join(bundleDir, `${safeArticleTitle(articleTitle)}.pdf`)
+      : path.join(outDir, "PDFs", safe + ".pdf");
+    for (const pdfUrl of meta.cand) {
+      const got = await fetchToFile(proxy, tab, pdfUrl, pdfPath);
+      if (got.ok) {
+        const res = {
+          doi,
+          ...(cleanBundle ? { title: articleTitle } : {}),
+          status: STATUS.DOWNLOADED,
+          file: got.file,
+          bytes: got.bytes,
+          via: meta.url,
+        };
+        if (wantSi) {
+          const si = cleanBundle
+            ? await downloadWosSupportingInformation({
+                proxy,
+                tab,
+                landingUrl: meta.url,
+                bundleDir,
+                reservedFilenames: [path.basename(pdfPath)],
+              })
+            : await downloadSi(proxy, tab, meta.url, doi, outDir);
+          res.si = si;
+          if ((si?.downloaded || si?.count || 0) > 0) res.status = STATUS.DOWNLOADED_WITH_SI;
+        }
+        finalResult = res;
+        return finalResult;
+      }
+    }
+    finalResult = { doi, status: STATUS.PDF_FETCH_FAILED, url: meta.url };
+    return finalResult;
+  } finally {
+    if (shouldKeepTabOpen(finalResult, { doi })) {
+      process.stderr.write(
+        `[handoff] ${doi}: browser tab left open for manual PDF download; attach the file or pass its path to Reader --pdf\n`
+      );
+    } else {
+      await closeTab(proxy, tab);
+    }
+  }
+}
+
+async function downloadPdfUrl(proxy, pdfUrl, outDir, title = "") {
+  const tab = (await newTab(proxy, pdfUrl)).targetId;
+  try {
+    await waitForComplete(proxy, tab);
+    const fileName = filenameForPdfUrl(pdfUrl, title);
+    const got = await fetchToFile(proxy, tab, pdfUrl, path.join(outDir, "PDFs", fileName));
+    if (got.ok) {
+      return {
+        title,
+        status: STATUS.DOWNLOADED,
+        file: got.file,
+        bytes: got.bytes,
+        via: pdfUrl,
+      };
+    }
+    return { title, status: STATUS.PDF_FETCH_FAILED, url: pdfUrl, err: got.err };
+  } finally {
+    await closeTab(proxy, tab);
+  }
+}
+
+async function downloadSi(proxy, tab, landingUrl, doi, outDir) {
+  // Best-effort: scan landing page for supplement links, download each.
+  await navigate(proxy, tab, landingUrl);
+  await waitForComplete(proxy, tab);
+  await new Promise((r) => setTimeout(r, 800));
+  const links = JSON.parse(
+    (await evalJs(
+      proxy,
+      tab,
+      `JSON.stringify([...new Set(Array.from(document.querySelectorAll('a')).map(a=>a.href).filter(h=>/downloadSupplement|\\/suppl|supplementary|mmc\\d|_si_/i.test(h)))].slice(0,30))`
+    )) || "[]"
+  );
+  const safe = doi.replace(/[\/:*?"<>|]/g, "_");
+  let n = 0;
+  for (const u of links) {
+    const name = (u.split("file=")[1] || u.split("/").pop() || "si" + ++n)
+      .replace(/[\/:*?"<>|]/g, "_")
+      .slice(0, 80);
+    const got = await fetchAnyToFile(
+      proxy,
+      tab,
+      u,
+      path.join(outDir, "SupportingInformation", safe + "__" + name)
+    );
+    if (got.ok) n++;
+  }
+  return { count: n, found: links.length };
+}
+
+async function main() {
+  const args = parseArgs(process.argv);
+  if (!args.experimentalCdp) {
+    throw new Error(
+      "experimental CDP backend is disabled; confirm a compatible local proxy and pass --experimental-cdp"
+    );
+  }
+  fs.mkdirSync(args.out, { recursive: true });
+  const accessConfig = loadAccessConfig();
+  const discoveryUrl = discoveryUrlFromConfig(accessConfig);
+  const cnkiUrl = cnkiUrlFromConfig(accessConfig, args.cnkiUrl);
+  process.stderr.write(`[config] ${accessSummary(accessConfig)}; discovery=${discoveryUrl}; cnki=${cnkiUrl}\n`);
+
+  // Fail fast with a friendly message if the CDP proxy isn't running.
+  await healthCheck(args.proxy);
+
+  const results = [];
+  const t0 = Date.now();
+
+  if (args.pdfUrl) {
+    const r = await downloadPdfUrl(args.proxy, args.pdfUrl, args.out, args.title || "").catch((e) => ({
+      title: args.title || "",
+      status: STATUS.FAILED_AFTER_RETRY,
+      url: args.pdfUrl,
+      err: String(e).slice(0, 120),
+    }));
+    results.push(r);
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(JSON.stringify({ summary: { total: 1, downloaded: isSuccess(r.status) ? 1 : 0, seconds: Number(secs) }, results }, null, 2));
+    return;
+  }
+
+  if (args.title && args.openAccess && !args.topic) {
+    process.stderr.write(`[oa] searching arXiv exact title: ${args.title}\n`);
+    const hit = await findArxivByTitle(args.title).catch((e) => ({ err: String(e).slice(0, 120) }));
+    if (hit && hit.pdfUrl) {
+      process.stderr.write(`[oa] arXiv ${hit.id} -> ${hit.pdfUrl}\n`);
+      const r = await downloadPdfUrl(args.proxy, hit.pdfUrl, args.out, hit.title).catch((e) => ({
+        title: args.title,
+        status: STATUS.FAILED_AFTER_RETRY,
+        err: String(e).slice(0, 120),
+      }));
+      results.push({ ...r, arxiv: hit.id });
+    } else {
+      results.push({ title: args.title, status: STATUS.NO_AUTHORIZED_PDF_FOUND, err: hit?.err || "no exact arXiv title match" });
+    }
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(JSON.stringify({ summary: { total: 1, downloaded: results.filter((r) => isSuccess(r.status)).length, seconds: Number(secs) }, results }, null, 2));
+    return;
+  }
+
+  if (args.title && looksChinese(args.title) && !args.topic) {
+    process.stderr.write(`[cnki] searching Chinese title: ${args.title}\n`);
+    const r = await downloadCnkiTitle(args.proxy, args.title, args.out, {
+      cnkiUrl,
+      format: args.cnkiFormat || "any",
+      debug: args.debug,
+    }).catch((e) => ({
+      title: args.title,
+      status: STATUS.FAILED_AFTER_RETRY,
+      err: String(e).slice(0, 120),
+      source: "cnki",
+    }));
+    results.push(r);
+    const secs = ((Date.now() - t0) / 1000).toFixed(1);
+    console.log(JSON.stringify({ summary: { total: 1, downloaded: isSuccess(r.status) ? 1 : 0, seconds: Number(secs) }, results }, null, 2));
+    return;
+  }
+
+  let dois = args.dois || [];
+
+  if (!dois.length && args.topic) {
+    const searchQuery = wosSearchQuery(args.topic, args.title || "");
+    process.stderr.write(`[wos] searching: ${searchQuery}\n`);
+    const { target, urls } = await wosRecordUrls(args.proxy, searchQuery, args.count, args.debug, discoveryUrl);
+    process.stderr.write(`[wos] ${urls.length} records\n`);
+    for (const u of urls) {
+      if (dois.length >= args.count) break;
+      const doi = await doiFromRecord(args.proxy, target, u);
+      if (doi && /^10\./.test(doi)) {
+        dois.push(doi);
+        process.stderr.write(`[doi] ${doi}\n`);
+      }
+    }
+    if (!dois.length && args.title) {
+      process.stderr.write(`[oa] WoS produced no DOI; trying arXiv exact title: ${args.title}\n`);
+      const hit = await findArxivByTitle(args.title).catch((e) => ({ err: String(e).slice(0, 120) }));
+      if (hit && hit.pdfUrl) {
+        process.stderr.write(`[oa] arXiv ${hit.id} -> ${hit.pdfUrl}\n`);
+        const r = await downloadPdfUrl(args.proxy, hit.pdfUrl, args.out, hit.title).catch((e) => ({
+          title: args.title,
+          status: STATUS.FAILED_AFTER_RETRY,
+          err: String(e).slice(0, 120),
+        }));
+        results.push({ ...r, arxiv: hit.id });
+      } else {
+        results.push({ title: args.title, status: STATUS.NO_AUTHORIZED_PDF_FOUND, err: hit?.err || "no exact arXiv title match" });
+      }
+    }
+  }
+  dois = [...new Set(dois)].slice(0, args.count);
+
+  for (const doi of dois) {
+    const r = await downloadDoi(args.proxy, doi, args.out, args.si, args.debug, {
+      cleanBundle: shouldUseCleanWosBundle(args),
+      bundleTitle: args.title || "",
+    }).catch((e) => {
+      // Distinguish parameter/logic errors (do_not_auto_retry) from
+      // network/CDP errors (failed_after_retry).
+      const msg = String(e).slice(0, 120);
+      const isLogic = /unknown arg|mutually exclusive|required|not reachable/i.test(msg);
+      return {
+        doi,
+        status: isLogic ? STATUS.DO_NOT_AUTO_RETRY : STATUS.FAILED_AFTER_RETRY,
+        err: msg,
+      };
+    });
+    // Apply legacy status mapping for backward-compatible output if requested.
+    if (args.legacyStatus) {
+      r.status = reverseMapStatus(r.status);
+    }
+    results.push(r);
+    process.stderr.write(
+      `[dl] ${doi} -> ${r.status}${r.bytes ? " " + r.bytes + "B" : ""}\n`
+    );
+  }
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  const ok = results.filter((r) => isSuccess(r.status)).length;
+  console.log(
+    JSON.stringify(
+      { summary: { total: dois.length, downloaded: ok, seconds: Number(secs) }, results },
+      null,
+      2
+    )
+  );
+}
+
+// Reverse mapping: canonical -> legacy (only for --legacy-status output).
+// Best-effort; some canonical codes have no legacy equivalent and pass through.
+function reverseMapStatus(s) {
+  const m = {
+    [STATUS.CARSI_WAITING_USER]: "needs_user_login",
+    [STATUS.PUBLISHER_VERIFICATION_WAITING_USER]: "needs_user_verify",
+    [STATUS.SCIENCEDIRECT_ROBOT_CHECK]: "needs_user_verify",
+    [STATUS.PUBLISHER_BLOCKED_WAITING_USER]: "publisher_blocked",
+    [STATUS.NO_FULL_TEXT_LINK]: "no_pdf_link",
+    [STATUS.NO_AUTHORIZED_PDF_FOUND]: "no_pdf_link",
+    [STATUS.FAILED_AFTER_RETRY]: "error",
+    [STATUS.DO_NOT_AUTO_RETRY]: "error",
+  };
+  return m[s] || s;
+}
+
+main().catch((e) => {
+  console.error(e.stack || String(e));
+  process.exit(1);
+});

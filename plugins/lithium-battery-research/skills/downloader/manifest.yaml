@@ -1,0 +1,32 @@
+name: downloader
+version: 0.4.6
+description: >
+  Prepare Finder include records for lawful OA or user-authorized access, gate the
+  experimental Chrome/CDP backend, stop at every challenge, and prepare Reader input.
+
+always_load:
+  - SKILL.md
+
+references:
+  on_demand:
+    - condition: >
+        perform any download, configure a runtime resource entry, choose the OA or
+        user-authorized branch, process a batch, interpret statuses,
+        handle a Challenge, or prepare a user takeover or retry
+      path: references/upstream-workflow.md
+    - condition: maintain or sync the bundled upstream implementation
+      path: UPSTREAM.md
+    - condition: inspect the upstream user-facing overview
+      path: README.md
+    - condition: download Finder include records and write the minimal mapping
+      path: scripts/finder_adapter.py
+    - condition: inspect Node, Python, or experimental CDP proxy readiness
+      path: scripts/preflight.mjs
+    - condition: run DOI/title downloads through the authorized Chrome session
+      path: scripts/batch_download.mjs
+    - condition: >
+        classify any login, CAPTCHA, robot, Turnstile, slider, WAF, HTTP 202, or
+        HTTP 403 state and hand control to the user
+      path: scripts/lib/handoff-policy.mjs
+    - condition: inspect canonical Nature Downloader status semantics
+      path: scripts/lib/status-codes.mjs

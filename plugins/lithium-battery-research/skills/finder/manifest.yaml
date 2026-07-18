@@ -1,8 +1,8 @@
 name: finder
-version: 0.3.0
+version: 0.4.6
 description: >
-  Declarative workflow router for protocol-first lithium-battery literature
-  discovery, import screening, and recall checks.
+  Thin router for confirmed lithium-battery research scope, journal-range and
+  source-coverage search plans, literature screening, and recall checks.
 
 always_load:
   - references/core/protocol-and-gates.md
@@ -13,24 +13,40 @@ axes:
     detect: |
       Map the request to one or more workflows. Use quick-search for an initial
       map, systematic-search for reproducible retrieval, import-and-screen for
-      supplied bibliographic exports, and recall-and-gap-check for seed recall
-      or citation expansion. Load every applicable fragment for combined work.
+      supplied bibliographic exports, recall-and-gap-check for seed recall or
+      citation expansion, and journal-range-review for independent journal
+      priority-range management. Journal review never blocks quick-search.
     values:
       quick-search: references/workflows/quick-search.md
       systematic-search: references/workflows/systematic-search.md
       import-and-screen: references/workflows/import-and-screen.md
       recall-and-gap-check: references/workflows/recall-and-gap-check.md
+      journal-range-review: references/workflows/journal-range-review.md
     multi: true
 
 references:
   on_demand:
-    - condition: topic routes, journal pool behavior, source tiers, or evidence limits
+    - condition: research purpose, topic routes, journal-range preset, source strategy, coverage claim, or evidence limits
       path: references/scope-and-routing.md
-    - condition: paper ledger, run artifacts, or downstream compatibility
+    - condition: paper list, screening record, completion summary, researcher-facing terminology, run artifacts, or downstream compatibility
       path: references/output-contract.md
-    - condition: normalize, validate, hash, confirm, or compile Search Protocol 1.0
+    - condition: validate, inspect, compare, or maintain a journal profile
+      path: scripts/journal_profile.py
+    - condition: render a standalone offline journal-range review page
+      path: scripts/journal_review_html.py
+    - condition: initialize, edit, import, preview, apply, export, or resolve a project journal range
+      path: scripts/journal_workspace.py
+    - condition: normalize, revise, validate, hash, confirm, or compile Search Protocol 1.2
       path: scripts/protocol.py
-    - condition: machine-readable Search Protocol 1.0 field contract
+    - condition: create, validate, revise, or resolve Research Brief 1.0 or lithium terminology
+      path: scripts/research_brief.py
+    - condition: machine-readable Research Brief 1.0 field contract
+      path: ../../shared/research-brief.schema.json
+    - condition: terminology pack contract or lithium alias and hierarchy data
+      path: ../../shared/terminology-pack.schema.json
+    - condition: machine-readable Search Protocol 1.2 field contract or 1.0/1.1 compatibility
       path: ../../shared/search-protocol.schema.json
+    - condition: create or validate a downstream workflow handoff
+      path: ../../shared/workflow_consent.py
     - condition: execute or validate a Finder run
       path: scripts/finder.py

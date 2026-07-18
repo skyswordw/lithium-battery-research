@@ -1,7 +1,7 @@
 {
   "name": "lithium-battery-research",
-  "version": "0.3.0",
-  "description": "Plan, find, screen, acquire, cite, read, compare, and track lithium-battery research papers with reproducible search protocols and traceable evidence policies.",
+  "version": "0.4.6",
+  "description": "Add a lithium-battery research workflow layer to Nature Skills for reproducible search plans, domain screening, comparable evidence, and ongoing literature radar.",
   "author": {
     "name": "Lithium Battery Research Maintainers"
   },
@@ -18,8 +18,8 @@
   "skills": "./skills/",
   "interface": {
     "displayName": "Lithium Battery Research",
-    "shortDescription": "Traceable lithium-battery literature workflows",
-    "longDescription": "Plan reproducible quick or confirmed systematic searches, apply a configured lithium-battery journal profile, exclude warning-list and non-research records, screen topic relevance and publication quality, check seed-paper recall, acquire and verify lawful full texts, build source-grounded citation exports, analyze full-text evidence, and track literature changes over time.",
+    "shortDescription": "Lithium-battery research workflows on Nature Skills",
+    "longDescription": "Turn ambiguous lithium-battery questions into confirmed searches, source-grounded full-paper reading, condition-aware evidence comparison, and deterministic literature radar with cell/module/pack boundaries, domain routes, journal-scope governance, and Nature Skills-based infrastructure.",
     "developerName": "Lithium Battery Research Maintainers",
     "category": "Education",
     "capabilities": [
@@ -28,12 +28,10 @@
       "Write"
     ],
     "defaultPrompt": [
-      "Find recent lithium-battery Research Articles for a focused topic",
-      "Screen my literature export against the configured journal pool",
-      "Acquire and verify the lawful full texts from this Finder run",
-      "Find evidence-backed citations for this technical claim",
-      "Read these battery papers with traceable evidence",
-      "Track new papers and produce a weekly delta report"
+      "Help me clarify and search a focused lithium-battery research question",
+      "Screen my literature export and prepare a traceable research-paper list",
+      "Read lithium-battery papers with source-grounded engineering evidence",
+      "Monitor a confirmed search scope with a lithium-battery literature radar"
     ]
   }
 }

@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0",
+  "pack_id": "aging-health",
+  "version": "1.0.0",
+  "concepts": [
+    {
+      "id": "battery-aging",
+      "aliases": ["battery aging", "battery ageing", "degradation", "电池老化", "衰退"],
+      "hierarchy": {"broader": ["battery-health"], "narrower": ["calendar-aging", "cycle-aging"]},
+      "ambiguity_notes": ["Degradation can refer to a mechanism, an observed metric, or an aggregate health change."]
+    },
+    {
+      "id": "calendar-aging",
+      "aliases": ["calendar aging", "calendar ageing", "storage aging", "日历老化", "存储老化"],
+      "hierarchy": {"broader": ["battery-aging"], "narrower": []},
+      "ambiguity_notes": ["Calendar-aging studies can include intermittent diagnostic cycling."]
+    },
+    {
+      "id": "cycle-aging",
+      "aliases": ["cycle aging", "cycle ageing", "cycling degradation", "循环老化", "循环衰退"],
+      "hierarchy": {"broader": ["battery-aging"], "narrower": ["fast-charge-aging"]},
+      "ambiguity_notes": []
+    },
+    {
+      "id": "capacity-fade",
+      "aliases": ["capacity fade", "capacity loss", "容量衰减", "容量损失"],
+      "hierarchy": {"broader": ["health-outcome"], "narrower": []},
+      "ambiguity_notes": ["Reported capacity depends on diagnostic rate, temperature, and voltage window."]
+    },
+    {
+      "id": "resistance-growth",
+      "aliases": ["resistance growth", "impedance rise", "内阻增长", "阻抗增加"],
+      "hierarchy": {"broader": ["health-outcome"], "narrower": []},
+      "ambiguity_notes": ["Resistance and impedance values depend on method, frequency, SOC, and temperature."]
+    },
+    {
+      "id": "remaining-useful-life",
+      "aliases": ["remaining useful life", "RUL", "lifetime prediction", "剩余寿命", "寿命预测"],
+      "hierarchy": {"broader": ["health-outcome"], "narrower": []},
+      "ambiguity_notes": ["RUL requires an explicitly defined end-of-life threshold."]
+    },
+    {
+      "id": "accelerated-aging",
+      "aliases": ["accelerated aging", "accelerated ageing", "加速老化"],
+      "hierarchy": {"broader": ["aging-method"], "narrower": []},
+      "ambiguity_notes": ["Acceleration can change degradation mechanisms and is not automatically field-representative."]
+    },
+    {
+      "id": "lifetime-impact",
+      "aliases": ["lifetime impact", "life impact", "寿命影响", "对寿命的影响"],
+      "hierarchy": {"broader": ["health-outcome"], "narrower": []},
+      "ambiguity_notes": ["Lifetime impact requires a stated aging endpoint, duty cycle, and comparison baseline."]
+    }
+  ]
+}

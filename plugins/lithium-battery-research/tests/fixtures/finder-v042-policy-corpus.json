@@ -1,0 +1,89 @@
+{
+  "fixture_version": "finder-v0.4.2-policy-1",
+  "openalex": {
+    "records": [
+      {
+        "id": "https://openalex.org/W4200000001",
+        "title": "Experimental thermal management control for lithium-ion battery packs",
+        "authors": ["A. Chen", "B. Rao"],
+        "doi": "https://doi.org/10.4242/finder.v042.strict",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2025,
+        "type": "article",
+        "abstract": "This study evaluates lithium-ion battery thermal management in a pack experiment. Results show improved temperature uniformity.",
+        "author_keywords": ["lithium-ion battery", "thermal management"],
+        "concepts": ["battery pack", "temperature uniformity"],
+        "cited_by_count": 24,
+        "is_retracted": false,
+        "oa_status": "closed"
+      },
+      {
+        "id": "https://openalex.org/W4200000002",
+        "title": "Bench validation of lithium-ion battery thermal management",
+        "authors": ["C. Liu", "D. Singh"],
+        "doi": "https://doi.org/10.4242/finder.v042.supplement",
+        "journal": "Journal of Energy Storage",
+        "issn": "2352-152X",
+        "year": 2024,
+        "type": "article",
+        "abstract": "This work presents a lithium-ion battery thermal management prototype. Pack experiments measure temperature uniformity.",
+        "author_keywords": ["lithium-ion battery", "thermal management"],
+        "concepts": ["battery pack", "temperature uniformity"],
+        "cited_by_count": 18,
+        "is_retracted": false,
+        "oa_status": "closed"
+      },
+      {
+        "id": "https://openalex.org/W4200000003",
+        "title": "Data-driven thermal management of lithium-ion battery packs",
+        "authors": ["E. Park", "F. Wang"],
+        "doi": "https://doi.org/10.4242/finder.v042.outside",
+        "journal": "Journal of Electrothermal Systems",
+        "issn": "1234-5679",
+        "year": 2026,
+        "type": "article",
+        "abstract": "We develop and experimentally validate lithium-ion battery thermal management for a pack. Results demonstrate better temperature uniformity.",
+        "author_keywords": ["lithium-ion battery", "thermal management"],
+        "concepts": ["battery pack", "temperature uniformity"],
+        "cited_by_count": 80,
+        "is_retracted": false,
+        "oa_status": "closed"
+      },
+      {
+        "id": "https://openalex.org/W4200000004",
+        "title": "Adaptive lithium-ion battery thermal management under cold conditions",
+        "authors": ["G. Zhao", "H. Kim"],
+        "doi": "https://doi.org/10.4242/finder.v042.warning",
+        "journal": "International Journal of Energy Research",
+        "issn": "0363-907X",
+        "year": 2022,
+        "type": "article",
+        "abstract": "This study experimentally evaluates lithium-ion battery thermal management and temperature uniformity in a battery pack.",
+        "author_keywords": ["lithium-ion battery", "thermal management"],
+        "concepts": ["battery pack", "temperature uniformity"],
+        "cited_by_count": 120,
+        "is_retracted": false,
+        "oa_status": "closed"
+      },
+      {
+        "id": "https://openalex.org/W4200000005",
+        "title": "Retracted: High-rate lithium-ion battery thermal management",
+        "authors": ["I. Davis", "J. Wu"],
+        "doi": "https://doi.org/10.4242/finder.v042.retracted",
+        "journal": "Applied Energy",
+        "issn": "0306-2619",
+        "year": 2023,
+        "type": "article",
+        "abstract": "This study experimentally evaluates lithium-ion battery thermal management and temperature uniformity in a battery pack.",
+        "author_keywords": ["lithium-ion battery", "thermal management"],
+        "concepts": ["battery pack", "temperature uniformity"],
+        "cited_by_count": 999,
+        "is_retracted": true,
+        "oa_status": "closed"
+      }
+    ]
+  },
+  "crossref": {"records": []},
+  "semantic_scholar": {"records": []}
+}
